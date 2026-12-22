@@ -107,7 +107,13 @@ function toPublicSnapshot(snapshot) {
     updatedAt: snapshot.updatedAt ?? null,
     lastSeq: Number(snapshot.lastSeq) || 0,
     commentary: (snapshot.commentary || []).slice(-120).map((ball) => pick(ball, BALL_FIELDS)),
-    momentum: (snapshot.momentum || []).slice(-30).map((over) => pick(over, ['over', 'runs', 'wickets', 'edge'])),
+    momentum: (snapshot.momentum || []).map((innings) => ({
+      ...pick(innings, ['inningsId', 'inningsNumber', 'label', 'isSimulated']),
+      team: pick(innings.team, TEAM_FIELDS),
+      overs: (innings.overs || []).slice(-30).map((over) =>
+        pick(over, ['over', 'runs', 'wickets', 'deliveries']),
+      ),
+    })),
     scorecard: (snapshot.scorecard || []).map((innings) => ({
       ...pick(innings, [
         'inningsIndex',

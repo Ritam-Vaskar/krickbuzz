@@ -37,6 +37,22 @@ npm run dev
 5. From the project root, run `npm run build`. Backend integration tests are
    available with `npm test` from `services/api` when the test PostgreSQL and
    Redis services are running.
+6. Run `node --experimental-default-type=module --test services/match-momentum.test.mjs`
+   from the project root to verify over and innings aggregation.
+
+## Voice questions and match momentum
+
+In Ask the Match, the microphone control uses browser speech recognition only
+after the user clicks it. Review or edit the transcript in the question field,
+then send it through the same `/api/matches/:id/ask` flow as typed questions.
+Browsers without speech recognition show a typed-input fallback. Grounded
+answers can optionally be read aloud with browser speech synthesis.
+
+The match momentum chart groups stored ball records by innings and over, sums
+recorded runs, and counts wickets. Mock and simulator data is marked
+SIMULATED; a no-data state is shown when delivery records are unavailable.
+Chart snapshots stored for offline viewing retain their innings and over
+breakdown, but are still presented as cached/offline rather than live.
 
 ## PWA and offline match scores
 

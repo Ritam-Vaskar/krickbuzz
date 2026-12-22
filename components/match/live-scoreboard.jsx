@@ -141,9 +141,7 @@ export default function LiveScoreboard({ match, momentum = [], isCurrent = true 
 
         <MatchMomentumChart
           className="mt-5"
-          entries={momentum}
-          battingTeam={battingTeam}
-          bowlingTeam={bowlingTeam}
+          innings={momentum}
         />
       </>
     )
@@ -208,9 +206,7 @@ export default function LiveScoreboard({ match, momentum = [], isCurrent = true 
 
       <MatchMomentumChart
         className="mt-5"
-        entries={momentum}
-        battingTeam={battingTeam}
-        bowlingTeam={bowlingTeam}
+        innings={momentum}
       />
     </>
   )

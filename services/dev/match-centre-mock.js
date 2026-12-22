@@ -645,6 +645,7 @@ function buildLiveSeedCommentary(model) {
     const batterName = wicket ? model.lastWicket?.batter || onStrike.name : onStrike.name
     return {
       id: `ball-${model.inningsIndex}-${delivery}`,
+      inningsIndex: model.inningsIndex,
       seq: delivery,
       over: Math.ceil(delivery / 6),
       ball: ((delivery - 1) % 6) + 1,
@@ -720,6 +721,8 @@ function buildPastCommentary({ match, innings, card, seedBase }) {
     const textBatter = wicketBatter?.name || batterName
     return {
       id: `ball-${card.inningsIndex}-${delivery}`,
+      inningsIndex: card.inningsIndex,
+      isSynthetic: true,
       seq: delivery,
       over: Math.ceil(delivery / 6),
       ball: ((delivery - 1) % 6) + 1,
@@ -907,6 +910,7 @@ function applyBall(state, scriptBall) {
   model.seq += 1
   state.commentary.push({
     id: `ball-${model.inningsIndex}-${model.seq}`,
+    inningsIndex: model.inningsIndex,
     seq: model.seq,
     over: overGroup,
     ball: ballInOver,

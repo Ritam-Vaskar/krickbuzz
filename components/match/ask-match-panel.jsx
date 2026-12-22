@@ -5,6 +5,8 @@ import { createPortal } from 'react-dom'
 import { Loader2, Send, Sparkles, X } from 'lucide-react'
 import { getTeamById } from '@/lib/cricket'
 import { cn } from '@/lib/utils'
+import ReadAnswerAloudButton from './read-answer-aloud-button'
+import VoiceQuestionInput from './voice-question-input'
 
 const MAX_QUESTION_LENGTH = 300
 const FOCUSABLE_SELECTOR =
@@ -32,6 +34,8 @@ export default function AskMatchPanel({ match, onAsk }) {
   const [asking, setAsking] = useState(false)
   const [error, setError] = useState(null)
   const [failedQuestion, setFailedQuestion] = useState(null)
+  const [voiceSupported, setVoiceSupported] = useState(true)
+  const [voiceStatus, setVoiceStatus] = useState('')
 
   const triggerRef = useRef(null)
   const dialogRef = useRef(null)
@@ -264,6 +268,9 @@ export default function AskMatchPanel({ match, onAsk }) {
                               <p className="whitespace-pre-wrap text-pretty break-words rounded-2xl rounded-tl-md border border-border bg-background/50 px-3.5 py-2.5 text-sm leading-6 text-foreground/90">
                                 {item.text}
                               </p>
+                              {item.id === lastAssistantId ? (
+                                <ReadAnswerAloudButton text={item.text} />
+                              ) : null}
                               {item.followUps?.length && item.id === lastAssistantId ? (
                                 <div className="mt-2 flex flex-wrap gap-1.5">
                                   {item.followUps.map((followUp) => (
@@ -329,6 +336,13 @@ export default function AskMatchPanel({ match, onAsk }) {
                       Ask a question about this match
                     </label>
                     <div className="flex items-center gap-2">
+                      <VoiceQuestionInput
+                        value={draft}
+                        onChange={setDraft}
+                        onStatusChange={setVoiceStatus}
+                        onSupportChange={setVoiceSupported}
+                        disabled={asking}
+                      />
                       <input
                         ref={inputRef}
                         id="ask-match-input"
@@ -360,6 +374,16 @@ export default function AskMatchPanel({ match, onAsk }) {
                         )}
                       </button>
                     </div>
+                    {!voiceSupported ? (
+                      <p className="mt-2 text-[11px] leading-4 text-muted-foreground" role="status">
+                        Voice input is not supported in this browser. You can type your question.
+                      </p>
+                    ) : null}
+                    {voiceStatus ? (
+                      <p className="mt-2 text-[11px] leading-4 text-muted-foreground" role="status">
+                        {voiceStatus}
+                      </p>
+                    ) : null}
                   </form>
                 </div>
               </div>

@@ -9,6 +9,7 @@ import {
 } from './dev/match-centre-mock'
 import { apiRequest } from './http'
 import { readEntity } from './normalize'
+import { buildMatchMomentum } from './match-momentum'
 import { normalizeMatch, normalizeTeam } from './match-data'
 
 /**
@@ -24,7 +25,7 @@ import { normalizeMatch, normalizeTeam } from './match-data'
  *   commentary: [{ id, seq, over, ball, overs, label, runs, boundary, six,
  *                  wicket, wide, text, scoreAfter, batter, bowler, at,
  *                  overRuns?, overWickets? }],   // oldest -> newest
- *   momentum:   [{ over, runs, wickets, edge }], // edge: -100..100
+ *   momentum:   [{ inningsId, label, isSimulated, overs: [{ over, runs, wickets, deliveries }] }],
  *   scorecard:  [{ inningsIndex, teamId, team, label, total, batting,
  *                  didNotBat, extras, bowling }],
  *   prediction: { id, question, status, options, totalVotes, resultOptionId, userVote },
@@ -36,7 +37,8 @@ import { normalizeMatch, normalizeTeam } from './match-data'
  * POST /matches/:id/predictions   body { optionId }  -> { data: { prediction } }
  * POST /matches/:id/ask           body { question }  -> { data: { answer, followUps } }
  *
- * The frontend never derives scores, overs or rates — it renders the snapshot.
+ * The frontend renders score/rate snapshots and derives chart aggregates only
+ * from the supplied ball-by-ball records.
  * While NEXT_PUBLIC_API_URL is empty (development) the isolated mock backend
  * in services/dev/match-centre-mock.js answers these calls instead.
  */
@@ -52,7 +54,26 @@ function matchPath(matchId, suffix) {
 export async function getMatchCentre(matchId, { signal } = {}) {
   if (isDevelopmentMockEnabled()) {
     const snapshot = await mockGetMatchCentre(matchId)
-    return { snapshot, source: DATA_SOURCES.mock }
+    const mockBalls = (snapshot.commentary || [])
+      .filter((entry) => !entry.isSynthetic)
+      .map((entry) => ({
+        inningsId: String(entry.inningsIndex ?? 0),
+        overNumber: Number(entry.over) - 1,
+        totalRuns: entry.runs,
+        isWicket: entry.wicket,
+      }))
+    const mockInnings = (snapshot.scorecard || []).map((card, index) => ({
+      ...card,
+      inningsId: String(card.inningsIndex ?? index),
+      inningsNumber: Number(card.inningsIndex) + 1 || index + 1,
+    }))
+    return {
+      snapshot: {
+        ...snapshot,
+        momentum: buildMatchMomentum(mockBalls, mockInnings, true),
+      },
+      source: DATA_SOURCES.mock,
+    }
   }
 
   const [matchPayload, scorecardPayload, ballsPayload, chatPayload] = await Promise.all([
@@ -135,7 +156,7 @@ export async function getMatchCentre(matchId, { signal } = {}) {
     updatedAt: scorecardPayload?.updatedAt ?? rawMatch.updatedAt ?? new Date().toISOString(),
     lastSeq: rawBalls.reduce((max, ball) => Math.max(max, Number(ball.seq) || 0), 0),
     commentary,
-    momentum: buildMomentum(inningsBalls),
+    momentum: buildMatchMomentum(rawBalls, innings, match.source === 'SIMULATOR'),
     scorecard: innings.map((card, inningsIndex) => ({ ...card, inningsIndex })),
     prediction: null,
     chat: rawChat.map(toChatMessage),
@@ -231,28 +252,6 @@ function toChatMessage(message) {
     at: message.at ?? message.createdAt,
     text: message.text ?? message.body ?? '',
   }
-}
-
-function buildMomentum(balls) {
-  const overs = new Map()
-  for (const ball of balls) {
-    const over = Number(ball.overNumber) || 0
-    if (!overs.has(over)) overs.set(over, { runs: 0, wickets: 0 })
-    const entry = overs.get(over)
-    entry.runs += Number(ball.totalRuns) || 0
-    if (ball.isWicket) entry.wickets += 1
-  }
-  if (overs.size === 0) return []
-
-  const averageRuns = [...overs.values()].reduce((sum, over) => sum + over.runs, 0) / overs.size
-  return [...overs.entries()]
-    .sort(([left], [right]) => left - right)
-    .map(([over, entry]) => ({
-      over: over + 1,
-      runs: entry.runs,
-      wickets: entry.wickets,
-      edge: Math.max(-100, Math.min(100, Math.round((entry.runs - averageRuns) * 12 - entry.wickets * 20))),
-    }))
 }
 
 export async function sendChatMessage(matchId, text) {
