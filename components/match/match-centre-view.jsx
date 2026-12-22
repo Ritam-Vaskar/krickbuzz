@@ -1,0 +1,118 @@
+'use client'
+
+import { useCallback, useState } from 'react'
+import { ListTree, MessageSquare, Radio, TrendingUp, Trophy } from 'lucide-react'
+import { useMatchFeed } from '@/hooks/use-match-feed'
+import { askMatch, sendChatMessage, submitPrediction } from '@/services/match-centre'
+import AskMatchPanel from './ask-match-panel'
+import CommentaryPanel from './commentary-panel'
+import FanChatPanel from './fan-chat-panel'
+import LiveScoreboard from './live-scoreboard'
+import MatchHeader from './match-header'
+import MatchLeaderboardPanel from './match-leaderboard-panel'
+import MatchPreview from './match-preview'
+import MatchTabs from './match-tabs'
+import PredictionPanel from './prediction-panel'
+import ScorecardPanel from './scorecard-panel'
+
+const TAB_DEFINITIONS = [
+  { id: 'commentary', label: 'Commentary', icon: Radio },
+  { id: 'scorecard', label: 'Scorecard', icon: ListTree },
+  { id: 'predictions', label: 'Predictions', icon: TrendingUp },
+  { id: 'chat', label: 'Fan Chat', icon: MessageSquare },
+  { id: 'leaderboard', label: 'Leaderboard', icon: Trophy },
+]
+
+function defaultTabFor(status) {
+  if (status === 'live') return 'commentary'
+  if (status === 'completed') return 'scorecard'
+  return 'predictions'
+}
+
+export default function MatchCentreView({ initialSnapshot, source }) {
+  const matchId = initialSnapshot.match.id
+  const { snapshot, connection, lastUpdatedAt, retry, updateSnapshot } = useMatchFeed({
+    matchId,
+    initialSnapshot,
+  })
+  const match = snapshot.match
+  const [tab, setTab] = useState(() => defaultTabFor(match.status))
+
+  const handleVote = useCallback(
+    async (optionId) => {
+      const { prediction } = await submitPrediction(matchId, optionId)
+      updateSnapshot((previous) => ({ ...previous, prediction }))
+    },
+    [matchId, updateSnapshot],
+  )
+
+  const handleSendChat = useCallback(
+    async (text) => {
+      const { message } = await sendChatMessage(matchId, text)
+      updateSnapshot((previous) => {
+        const existing = previous.chat || []
+        if (existing.some((item) => item.id === message.id)) return previous
+        return { ...previous, chat: [...existing, message] }
+      })
+      return message
+    },
+    [matchId, updateSnapshot],
+  )
+
+  const handleAsk = useCallback((question) => askMatch(matchId, question), [matchId])
+
+  return (
+    <div className="shell pb-32 pt-6 sm:pt-9 md:pb-24">
+      <MatchHeader
+        match={match}
+        source={source}
+        connection={connection}
+        lastUpdatedAt={lastUpdatedAt}
+        onRetry={retry}
+      />
+
+      {match.status === 'upcoming' ? (
+        <MatchPreview match={match} />
+      ) : (
+        <LiveScoreboard match={match} momentum={snapshot.momentum || []} />
+      )}
+
+      <MatchTabs tabs={TAB_DEFINITIONS} value={tab} onChange={setTab}>
+        {tab === 'commentary' ? (
+          <CommentaryPanel balls={snapshot.commentary || []} matchStatus={match.status} />
+        ) : null}
+
+        {tab === 'scorecard' ? (
+          <ScorecardPanel
+            scorecard={snapshot.scorecard || []}
+            matchStatus={match.status}
+            match={match}
+          />
+        ) : null}
+
+        {tab === 'predictions' ? (
+          <PredictionPanel
+            prediction={snapshot.prediction}
+            match={match}
+            onVote={handleVote}
+          />
+        ) : null}
+
+        {tab === 'chat' ? (
+          <FanChatPanel
+            messages={snapshot.chat || []}
+            onSend={handleSendChat}
+            matchStatus={match.status}
+            connection={connection}
+          />
+        ) : null}
+
+        {tab === 'leaderboard' ? (
+          <MatchLeaderboardPanel entries={snapshot.leaderboard || []} match={match} />
+        ) : null}
+      </MatchTabs>
+
+      <AskMatchPanel match={match} onAsk={handleAsk} />
+    </div>
+  )
+}
