@@ -52,6 +52,17 @@ const envSchema = z
       .trim()
       .min(1, 'is required')
       .refine((value) => /^rediss?:\/\//.test(value), 'must be a redis:// or rediss:// connection URL'),
+    KAFKA_BROKERS: z.string().trim().min(1).default('localhost:9092'),
+    KAFKA_CLIENT_ID: z.string().trim().min(1).max(128).default('krikbuzz-api'),
+    KAFKA_RETRIES: z.coerce.number().int().min(0).max(20).default(5),
+    KAFKA_RETRY_INITIAL_MS: z.coerce.number().int().min(50).max(30000).default(300),
+    KAFKA_OUTBOX_POLL_MS: z.coerce.number().int().min(50).max(60000).default(500),
+    KAFKA_OUTBOX_BATCH_SIZE: z.coerce.number().int().min(1).max(500).default(50),
+    KAFKA_OUTBOX_LEASE_MS: z.coerce.number().int().min(1000).max(300000).default(30000),
+    KAFKA_CONSUMER_RETRIES: z.coerce.number().int().min(0).max(20).default(5),
+    KAFKA_TOPIC_PARTITIONS: z.coerce.number().int().min(1).max(256).default(12),
+    KAFKA_REPLICATION_FACTOR: z.coerce.number().int().min(1).max(10).default(1),
+    KAFKA_GROUP_PREFIX: z.string().trim().min(1).max(64).default('krikbuzz'),
 
     // JWT_ACCESS_SECRET is the canonical name; JWT_SECRET remains supported for
     // existing deployments. At least one is required (validated below).
@@ -164,6 +175,21 @@ const envSchema = z
         code: 'custom',
         path: ['JWT_ACCESS_SECRET'],
         message: 'is required (or set the legacy JWT_SECRET). Generate with: openssl rand -base64 48',
+      })
+    }
+
+    const brokers = value.KAFKA_BROKERS.split(',').map((broker) => broker.trim())
+    if (
+      brokers.some(
+        (broker) =>
+          !/^(?:\[[0-9a-fA-F:]+\]|[A-Za-z0-9.-]+):[0-9]{1,5}$/.test(broker) ||
+          Number(broker.slice(broker.lastIndexOf(':') + 1)) > 65535,
+      )
+    ) {
+      ctx.addIssue({
+        code: 'custom',
+        path: ['KAFKA_BROKERS'],
+        message: 'must be a comma-separated list of host:port brokers.',
       })
     }
 
@@ -332,6 +358,19 @@ function toConfig(parsed) {
     shutdownTimeoutMs: parsed.SHUTDOWN_TIMEOUT_MS,
     databaseUrl: parsed.DATABASE_URL,
     redisUrl: parsed.REDIS_URL,
+    kafka: Object.freeze({
+      brokers: Object.freeze(parsed.KAFKA_BROKERS.split(',').map((broker) => broker.trim())),
+      clientId: parsed.KAFKA_CLIENT_ID,
+      retries: parsed.KAFKA_RETRIES,
+      retryInitialMs: parsed.KAFKA_RETRY_INITIAL_MS,
+      outboxPollMs: parsed.KAFKA_OUTBOX_POLL_MS,
+      outboxBatchSize: parsed.KAFKA_OUTBOX_BATCH_SIZE,
+      outboxLeaseMs: parsed.KAFKA_OUTBOX_LEASE_MS,
+      consumerRetries: parsed.KAFKA_CONSUMER_RETRIES,
+      topicPartitions: parsed.KAFKA_TOPIC_PARTITIONS,
+      replicationFactor: parsed.KAFKA_REPLICATION_FACTOR,
+      groupPrefix: parsed.KAFKA_GROUP_PREFIX,
+    }),
     corsOrigins: Object.freeze(corsOrigins),
     jwt: Object.freeze({
       secret: parsed.JWT_ACCESS_SECRET ?? parsed.JWT_SECRET,

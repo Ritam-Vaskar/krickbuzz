@@ -9,8 +9,8 @@ import { matchIdFromRoom, matchRoom, realtimeEnvelopeSchema } from './protocol.j
 // bridge -> that instance's hub -> match rooms -> sockets.
 //
 // Redis Pub/Sub is transport only; PostgreSQL is the historical source of truth
-// and is queried during every catch-up. If Kafka is added later, its consumer
-// normalizes ball events and publishes them here, so there is still one path.
+// and is queried during every catch-up. Kafka consumers publish realtime frames
+// here so every WebSocket instance keeps the same fan-out path.
 export function publishRealtimeMessage(
   redis,
   { room, frame, publishedAt, source, eventId, channel = env.ws.realtimeChannel },

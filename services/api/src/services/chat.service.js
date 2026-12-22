@@ -1,9 +1,8 @@
 import { env } from '../config/env.js'
 import { logger as defaultLogger } from '../lib/logger.js'
 import { prisma } from '../lib/prisma.js'
-import { redis } from '../lib/redis.js'
+import { KAFKA_TOPICS } from '../config/kafkaTopics.js'
 import { ApiError } from '../utils/ApiError.js'
-import { publishChatMessage } from '../websocket/chatEvents.js'
 import { createChatRateLimiter } from './chatRateLimit.service.js'
 import { ModerationUnavailableError, moderationService } from './moderation.service.js'
 
@@ -68,10 +67,8 @@ export function serializeChatMessage(row, { viewerUserId = null, includeMine = t
 
 export function createChatService({
   db = prisma,
-  redisClient = redis,
   moderation = moderationService,
-  rateLimiter = createChatRateLimiter({ redisClient }),
-  publisher = (params) => publishChatMessage(redisClient, params),
+  rateLimiter = createChatRateLimiter(),
   log = defaultLogger,
 } = {}) {
   const fallbackHistoryLimit = env.chat.historyLimit
@@ -186,33 +183,32 @@ export function createChatService({
       })
     }
 
-    const created = await db.chatMessage.create({
-      data: {
-        matchId,
-        userId: user.userId,
-        body: messageText,
-        moderationStatus: 'APPROVED',
-        moderationReason: null,
-        moderatedAt: new Date(),
-      },
-      select: CHAT_MESSAGE_SELECT,
+    const created = await db.$transaction(async (tx) => {
+      const message = await tx.chatMessage.create({
+        data: {
+          matchId,
+          userId: user.userId,
+          body: messageText,
+          moderationStatus: 'APPROVED',
+          moderationReason: null,
+          moderatedAt: new Date(),
+        },
+        select: CHAT_MESSAGE_SELECT,
+      })
+      const broadcastMessage = serializeChatMessage(message, { includeMine: false })
+      await tx.outboxEvent.create({
+        data: {
+          topic: KAFKA_TOPICS.CHAT_MESSAGE,
+          type: 'chat.message.created',
+          aggregateType: 'match',
+          aggregateId: matchId,
+          payload: { matchId, message: broadcastMessage },
+        },
+      })
+      return message
     })
 
-    const broadcastMessage = serializeChatMessage(created, { includeMine: false })
     const publicMessage = serializeChatMessage(created, { viewerUserId: user.userId })
-
-    try {
-      await publisher({ matchId, message: broadcastMessage })
-    } catch (error) {
-      // The approved message is already durable and available via history, so
-      // a transient Pub/Sub failure must not turn the post into a client error
-      // that invites duplicate retries.
-      log.error('failed to publish chat message', {
-        matchId,
-        messageId: created.id,
-        errorName: error?.name ?? 'Error',
-      })
-    }
 
     return { message: publicMessage }
   }

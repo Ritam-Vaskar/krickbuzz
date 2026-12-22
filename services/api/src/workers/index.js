@@ -1,32 +1,58 @@
-import os from 'node:os'
 import { env } from '../config/env.js'
+import { ensureKafkaTopics, disconnectKafkaProducer, connectKafkaProducer } from '../lib/kafka.js'
 import { logger } from '../lib/logger.js'
+import { connectDatabase, disconnectDatabase } from '../lib/prisma.js'
 import { connectRedis, disconnectRedis, redis } from '../lib/redis.js'
 import { createShutdownManager } from '../lib/shutdown.js'
-import { createMatchEventRelay } from './matchEventRelay.js'
-import { createAiWorker } from './aiWorker.js'
-import { createPushWorker } from './pushWorker.js'
+import { createOutboxPublisher } from '../services/outbox.service.js'
+import { createAiConsumer } from './aiConsumer.js'
+import { createAnalyticsConsumer } from './analyticsConsumer.js'
+import { createNotificationDeliveryConsumer, createNotificationRouter } from './notificationConsumers.js'
+import { createRealtimeConsumer } from './realtimeConsumer.js'
 
-const consumerName = `${os.hostname()}-${process.pid}`
+function sleep(ms) {
+  return new Promise((resolve) => setTimeout(resolve, ms))
+}
+
+async function waitForKafka(shutdown) {
+  let delayMs = env.kafka.retryInitialMs
+  while (!shutdown.isShuttingDown) {
+    try {
+      await ensureKafkaTopics()
+      await connectKafkaProducer()
+      logger.info('Kafka connected and topics are ready')
+      return true
+    } catch (error) {
+      logger.warn('Kafka unavailable; worker startup will retry', {
+        errorName: error?.name ?? 'Error',
+        retryInMs: delayMs,
+      })
+      await sleep(delayMs)
+      delayMs = Math.min(delayMs * 2, 30000)
+    }
+  }
+  return false
+}
 
 async function main() {
-  const relay = createMatchEventRelay({
-    redis,
-    consumerName,
-    group: env.events.consumerGroup,
-    streamPrefix: env.events.streamPrefix,
-  })
-  const aiWorker = createAiWorker({ redisClient: redis })
-  const pushWorker = createPushWorker({ redisClient: redis })
+  const outboxPublisher = createOutboxPublisher()
+  const consumers = [
+    ['Kafka realtime consumer', createRealtimeConsumer({ redis })],
+    ['Kafka AI consumer', createAiConsumer()],
+    ['Kafka analytics consumer', createAnalyticsConsumer()],
+    ['Kafka notification router', createNotificationRouter()],
+    ['Kafka notification delivery consumer', createNotificationDeliveryConsumer()],
+  ]
 
   const shutdown = createShutdownManager({
     logger,
     timeoutMs: env.shutdownTimeoutMs,
     handlers: [
-      { name: 'worker match-event relay', run: () => relay.stop() },
-      { name: 'worker ai queue', run: () => aiWorker.stop() },
-      { name: 'worker push queue', run: () => pushWorker.stop() },
+      ...consumers.map(([name, consumer]) => ({ name, run: () => consumer.stop() })),
+      { name: 'Kafka outbox publisher', run: () => outboxPublisher.stop() },
+      { name: 'Kafka producer', run: () => disconnectKafkaProducer() },
       { name: 'redis', run: () => disconnectRedis() },
+      { name: 'database', run: () => disconnectDatabase() },
     ],
   })
   shutdown.registerSignals()
@@ -40,20 +66,21 @@ async function main() {
     void shutdown.shutdown({ reason: 'unhandledRejection', exitCode: 1 })
   })
 
-  await connectRedis()
-  relay.start()
-  aiWorker.start()
-  pushWorker.start()
-  logger.info('krikbuzz worker started', {
-    worker: 'match-event-relay',
-    consumer: consumerName,
-    group: env.events.consumerGroup,
-    topic: 'match-events',
-  })
+  try {
+    await connectDatabase()
+    await connectRedis()
+    if (!(await waitForKafka(shutdown))) return
+
+    for (const [, consumer] of consumers) await consumer.start()
+    await outboxPublisher.start()
+    logger.info('krikbuzz Kafka workers started', {
+      consumers: consumers.map(([name]) => name),
+      outboxPollMs: env.kafka.outboxPollMs,
+    })
+  } catch (error) {
+    logger.error('worker failed to start', { error })
+    await shutdown.shutdown({ reason: 'startup failure', exitCode: 1 })
+  }
 }
 
-main().catch(async (error) => {
-  logger.error('worker failed to start', { error })
-  await disconnectRedis().catch(() => {})
-  process.exit(1)
-})
+main()

@@ -1,7 +1,8 @@
-import test from 'node:test'
 import assert from 'node:assert/strict'
+import test from 'node:test'
 import { loginSchema, registerSchema } from '../src/validators/auth.validator.js'
 import { idParamSchema, paginationQuerySchema } from '../src/validators/common.validator.js'
+import { replayDeliveriesSchema, scoreBallSchema } from '../src/validators/matches.validator.js'
 import {
   matchRoom,
   parseClientMessage,
@@ -75,4 +76,50 @@ test('websocket protocol validates client frames and rooms', () => {
   )
   assert.equal(realtimeEnvelopeSchema.safeParse({ room: 'invalid room', frame: { type: 'x' } }).success, false)
   assert.equal(realtimeEnvelopeSchema.safeParse({ room: 'match:abc', frame: { type: '' } }).success, false)
+})
+
+test('scoreBallSchema enforces wicket and extras consistency', () => {
+  const baseBall = {
+    inningsId: 'innings_1',
+    batterName: 'Batter A',
+    bowlerName: 'Bowler B',
+  }
+
+  assert.equal(scoreBallSchema.safeParse(baseBall).success, true)
+  assert.equal(
+    scoreBallSchema.safeParse({ ...baseBall, isWicket: true }).success,
+    false,
+  )
+  assert.equal(
+    scoreBallSchema.safeParse({
+      ...baseBall,
+      isWicket: false,
+      wicket: { dismissalType: 'BOWLED' },
+    }).success,
+    false,
+  )
+  assert.equal(
+    scoreBallSchema.safeParse({
+      ...baseBall,
+      isWicket: true,
+      wicket: { dismissalType: 'CAUGHT', fielderName: 'Fielder C' },
+    }).success,
+    true,
+  )
+  assert.equal(
+    scoreBallSchema.safeParse({ ...baseBall, extras: 1 }).success,
+    false,
+  )
+  assert.equal(
+    scoreBallSchema.safeParse({ ...baseBall, extraType: 'WIDE', extras: 1, runsOffBat: 1 }).success,
+    false,
+  )
+  assert.equal(
+    replayDeliveriesSchema.safeParse({ deliveries: [] }).success,
+    false,
+  )
+  assert.equal(
+    replayDeliveriesSchema.safeParse({ deliveries: [baseBall] }).success,
+    true,
+  )
 })

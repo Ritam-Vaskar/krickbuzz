@@ -1,30 +1,34 @@
 import { Router } from 'express'
 import { ROLES } from '../config/constants.js'
-import { authenticate, optionalAuthenticate } from '../middleware/authenticate.js'
-import { authorizeRole, requireAdmin } from '../middleware/authorize.js'
-import { validate } from '../middleware/validate.js'
-import { asyncHandler } from '../utils/asyncHandler.js'
 import { listChatMessages, postChatMessage } from '../controllers/chat.controller.js'
-import { chatHistoryQuerySchema, chatMessageSchema } from '../validators/chat.validator.js'
 import {
+  askMatch,
   getBalls,
   getMatch,
   getMatchLeaderboard,
   getMatches,
-  askMatch,
   getScorecard,
+  replayMatchDeliveries,
+  scoreMatchBall,
   scoreOverPredictions,
   simulateMatch,
   submitPrediction,
 } from '../controllers/matches.controller.js'
+import { authenticate, optionalAuthenticate } from '../middleware/authenticate.js'
+import { authorizeRole, requireAdmin } from '../middleware/authorize.js'
+import { validate } from '../middleware/validate.js'
+import { asyncHandler } from '../utils/asyncHandler.js'
+import { chatHistoryQuerySchema, chatMessageSchema } from '../validators/chat.validator.js'
 import {
+  askMatchSchema,
   createPredictionSchema,
   listMatchesQuerySchema,
   matchBallsQuerySchema,
   matchIdParamsSchema,
+  replayDeliveriesSchema,
+  scoreBallSchema,
   scoreOverSchema,
   simulateActionSchema,
-  askMatchSchema,
 } from '../validators/matches.validator.js'
 
 export const matchesRouter = Router()
@@ -59,6 +63,22 @@ matchesRouter.post(
   requireAdmin,
   validate({ params: matchIdParamsSchema, body: scoreOverSchema }),
   asyncHandler(scoreOverPredictions),
+)
+
+matchesRouter.post(
+  '/:id/balls',
+  authenticate,
+  requireAdmin,
+  validate({ params: matchIdParamsSchema, body: scoreBallSchema }),
+  asyncHandler(scoreMatchBall),
+)
+
+matchesRouter.post(
+  '/:id/replay',
+  authenticate,
+  requireAdmin,
+  validate({ params: matchIdParamsSchema, body: replayDeliveriesSchema }),
+  asyncHandler(replayMatchDeliveries),
 )
 
 matchesRouter.get(

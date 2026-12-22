@@ -1,8 +1,6 @@
 import { env } from '../config/env.js'
 import { prisma } from '../lib/prisma.js'
 import { logger as defaultLogger } from '../lib/logger.js'
-import { publishRealtimeMessage } from '../websocket/realtimeBridge.js'
-import { redis } from '../lib/redis.js'
 import { llmProvider } from './llm-provider.service.js'
 import {
   ASK_INSTRUCTIONS,
@@ -102,7 +100,6 @@ function answerContainsVerifiedFacts(answer, facts) {
 export function createAiService({
   provider = llmProvider,
   log = defaultLogger,
-  realtimeRedis = redis,
 } = {}) {
   async function generateCommentaryForBall(ballId) {
     const ball = await prisma.ball.findUnique({
@@ -173,22 +170,6 @@ export function createAiService({
       },
     })
 
-    await publishRealtimeMessage(realtimeRedis, {
-      room: `match:${ball.matchId}`,
-      frame: {
-        type: 'match.commentary',
-        data: {
-          aiGenerated: true,
-          matchId: ball.matchId,
-          inningsId: ball.inningsId,
-          seq: ball.seq,
-          text: updated.text,
-          source: 'AI',
-          fallbackUsed,
-        },
-      },
-    })
-
     log.info('ai commentary generated', {
       feature: 'commentary',
       provider: aiModel ?? 'template',
@@ -198,7 +179,7 @@ export function createAiService({
       matchId: ball.matchId,
       seq: ball.seq,
     })
-    return updated
+    return { ...updated, fallbackUsed }
   }
 
   async function askMatch(matchId, question) {
@@ -320,14 +301,6 @@ export function createAiService({
         promptVersion: env.ai.promptVersion,
         fallbackUsed,
         generatedAt: new Date(),
-      },
-    })
-
-    await publishRealtimeMessage(realtimeRedis, {
-      room: `match:${matchId}`,
-      frame: {
-        type: 'match.innings_summary',
-        data: { aiGenerated: true, matchId, inningsId, text: summary.text, highlights: summary.highlights, fallbackUsed },
       },
     })
 

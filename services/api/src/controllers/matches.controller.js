@@ -1,3 +1,5 @@
+import { aiService } from '../services/ai.service.js'
+import { historicalReplayService } from '../services/historical-replay.service.js'
 import {
   getMatchBalls,
   getMatchById,
@@ -9,8 +11,8 @@ import {
   recalculateLeaderboard,
   scoreOver,
 } from '../services/prediction.service.js'
+import { recordBall } from '../services/scoring.service.js'
 import { simulateMatchAction } from '../services/simulator.service.js'
-import { aiService } from '../services/ai.service.js'
 
 export async function getMatches(req, res) {
   const { status } = req.validated.query ?? {}
@@ -44,6 +46,18 @@ export async function simulateMatch(req, res) {
   res.status(200).json(result)
 }
 
+export async function scoreMatchBall(req, res) {
+  const { id } = req.validated.params
+  const result = await recordBall({
+    ...req.validated.body,
+    matchId: id,
+    actorUserId: req.auth.userId,
+    source: 'SCORER',
+    autoProgress: true,
+  })
+  res.status(201).json(result)
+}
+
 export async function submitPrediction(req, res) {
   const { id } = req.validated.params
   const { innings, over, bucket } = req.validated.body
@@ -75,4 +89,17 @@ export async function scoreOverPredictions(req, res) {
   const { innings, over } = req.validated.body
   const result = await scoreOver({ matchId: id, innings, over })
   res.status(200).json(result)
+}
+
+export async function replayMatchDeliveries(req, res) {
+  const { id } = req.validated.params
+  const { deliveries } = req.validated.body
+  const results = await historicalReplayService.replayDeliveries({
+    matchId: id,
+    deliveries,
+  })
+  res.status(201).json({
+    replayedCount: results.length,
+    results,
+  })
 }

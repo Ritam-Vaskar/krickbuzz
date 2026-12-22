@@ -1,10 +1,22 @@
 import { Prisma } from '@prisma/client'
 import { ZodError } from 'zod'
 import { logger } from '../lib/logger.js'
+import { ScoringError } from '../services/scoring.service.js'
 import { ApiError } from '../utils/ApiError.js'
 
 function normalizeError(error) {
   if (error instanceof ApiError) return error
+  if (error instanceof ScoringError || error?.name === 'ScoringError') {
+    const status =
+      Number.isInteger(error.status) && error.status >= 400 && error.status < 600
+        ? error.status
+        : 500
+    return new ApiError(error.message, {
+      status,
+      code: error.code ?? 'SCORING_ERROR',
+      expose: status < 500,
+    })
+  }
 
   if (error instanceof ZodError) {
     return new ApiError('Request validation failed.', {

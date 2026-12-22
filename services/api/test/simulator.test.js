@@ -715,15 +715,15 @@ test('service advances to the second innings and auto-resets the demo match on c
   assert.equal(resumed.seq, 1)
 
   const kinds = recorder.events.map((event) => event.data?.kind)
-  assert.ok(kinds.includes('innings.completed'))
-  assert.ok(kinds.includes('match.reset'))
+  assert.equal(kinds.includes('ball'), false)
+  assert.equal(kinds.includes('match.reset'), false)
 })
 
 // ---------------------------------------------------------------------------
 // Sequence uniqueness and persistence ordering
 // ---------------------------------------------------------------------------
 
-test('sequence numbers stay strictly increasing and unique before broadcasting', async () => {
+test('sequence numbers stay strictly increasing while the outbox owns realtime delivery', async () => {
   const store = createMemoryStore({ oversPerInnings: 20 })
   const redis = createFakeRedis()
   const recorder = createBroadcastRecorder(store)
@@ -741,7 +741,7 @@ test('sequence numbers stay strictly increasing and unique before broadcasting',
   assert.equal(started.started, true)
 
   const deadline = Date.now() + 1500
-  while (recorder.broadcasts.length < 8 && Date.now() < deadline) {
+  while (store.state.balls.length < 8 && Date.now() < deadline) {
     await delay(15)
   }
   await service.stop(SIMULATOR_MATCH_ID)
@@ -758,27 +758,13 @@ test('sequence numbers stay strictly increasing and unique before broadcasting',
     assert.equal(input.source, 'SIMULATOR')
     assert.equal(input.autoProgress, true)
     assert.ok(input.batterName && input.bowlerName)
-    assert.ok(typeof input.commentaryText === 'string' && input.commentaryText.length > 0)
   }
 
-  const broadcastSeqs = recorder.broadcasts.map((broadcast) => broadcast.seq)
-  assert.equal(new Set(broadcastSeqs).size, broadcastSeqs.length)
-  assert.deepEqual(broadcastSeqs, [...broadcastSeqs].sort((left, right) => left - right))
-
-  for (const broadcast of recorder.broadcasts) {
-    assert.equal(broadcast.persistedBeforeBroadcast, true)
-    const persistIndex = store.state.orderLog.findIndex(
-      (entry) => entry.type === 'persist' && entry.seq === broadcast.seq,
-    )
-    const broadcastIndex = store.state.orderLog.findIndex(
-      (entry) => entry.type === 'broadcast' && entry.seq === broadcast.seq,
-    )
-    assert.ok(persistIndex >= 0, `delivery ${broadcast.seq} was persisted`)
-    assert.ok(broadcastIndex > persistIndex, `delivery ${broadcast.seq} was persisted before broadcast`)
-  }
+  assert.equal(recorder.broadcasts.length, 0)
+  assert.equal(recorder.events.some((event) => event.data?.kind === 'ball'), false)
 })
 
-test('idempotent duplicate persistence does not broadcast twice', async () => {
+test('idempotent duplicate persistence does not create direct simulator broadcasts', async () => {
   const store = createMemoryStore({ oversPerInnings: 20 })
   const redis = createFakeRedis()
   const recorder = createBroadcastRecorder(store)
@@ -794,20 +780,20 @@ test('idempotent duplicate persistence does not broadcast twice', async () => {
 
   const first = await service.tickOnce(SIMULATOR_MATCH_ID)
   assert.equal(first.delivered, true)
-  assert.equal(recorder.broadcasts.length, 1)
+  assert.equal(recorder.broadcasts.length, 0)
 
   const replayInput = { ...store.state.persistedInputs[0] }
   const replayed = await store.recordDelivery(replayInput)
   assert.equal(replayed.idempotent, true)
-  assert.equal(recorder.broadcasts.length, 1)
+  assert.equal(recorder.broadcasts.length, 0)
 
   // Reset the persisted match sequence so the next generated delivery reuses
-  // seq 1 and the same deterministic eventId; the service must skip broadcast.
+  // seq 1 and the same deterministic eventId; the service must skip persistence.
   store.state.match.lastBallSeq = 0
   const duplicate = await service.tickOnce(SIMULATOR_MATCH_ID)
   assert.equal(duplicate.delivered, false)
   assert.equal(duplicate.duplicate, true)
-  assert.equal(recorder.broadcasts.length, 1)
+  assert.equal(recorder.broadcasts.length, 0)
 })
 
 // ---------------------------------------------------------------------------
@@ -849,7 +835,8 @@ test('duplicate simulator starts are blocked by the Redis lease across instances
   await delay(100)
   const activeRecorder = resultA.started ? recorderA : recorderB
   const idleRecorder = resultA.started ? recorderB : recorderA
-  assert.ok(activeRecorder.broadcasts.length > 0)
+  assert.ok(store.state.balls.length > 0)
+  assert.equal(activeRecorder.broadcasts.length, 0)
   assert.equal(idleRecorder.broadcasts.length, 0)
 
   const activeService = resultA.started ? serviceA : serviceB

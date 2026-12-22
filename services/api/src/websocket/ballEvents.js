@@ -273,10 +273,8 @@ export function createBallHistoryLoader({
   return loadBallsSince
 }
 
-// Shared normalized ball publisher used by producers (simulator/scorer). It
-// writes to the single Redis realtime channel; the bridge on every API instance
-// fans out to that instance's hub. Kafka, when introduced, feeds this same
-// Redis channel rather than creating a parallel WebSocket path.
+// Compatibility publisher for direct integrations. Production scoring writes
+// to the PostgreSQL outbox; the Kafka realtime consumer publishes to Redis.
 export function createBallEventPublisher({
   redis,
   channel = env.ws.realtimeChannel,

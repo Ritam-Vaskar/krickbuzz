@@ -3,7 +3,6 @@ import { env } from '../config/env.js'
 import { logger as defaultLogger } from '../lib/logger.js'
 import { redis as defaultRedis } from '../lib/redis.js'
 import { ApiError } from '../utils/ApiError.js'
-import { publishBallEvent } from '../websocket/ballEvents.js'
 import { publishRealtimeMessage } from '../websocket/realtimeBridge.js'
 import {
   SIMULATOR_DEFAULT_INTERVAL_MS,
@@ -18,7 +17,7 @@ import { generateDelivery } from '../simulator/engine.js'
 import { createRedisLeaseLock } from '../simulator/leaseLock.js'
 import { formatOvers, isInningsComplete } from '../simulator/rules.js'
 import { createPrismaSimulatorStore } from '../simulator/store.js'
-import { createPushQueue, pushQueue as defaultPushQueue } from './push-queue.service.js'
+import { pushQueue as defaultPushQueue } from './push-queue.service.js'
 
 const FATAL_ERROR_CODES = new Set([
   'MATCH_NOT_FOUND',
@@ -41,66 +40,8 @@ export function simulatorEventId(matchId, seq) {
   return `sim:${digest}:${seq}`
 }
 
-function serializeBall(ball, innings, wicketDetails = null) {
-  const wicket =
-    wicketDetails && typeof wicketDetails === 'object'
-      ? {
-          batterName: wicketDetails.batterName ?? wicketDetails.batter ?? null,
-          bowlerName: wicketDetails.bowlerName ?? wicketDetails.bowler ?? null,
-          dismissalType: wicketDetails.dismissalType ?? null,
-          fielderName: wicketDetails.fielderName ?? null,
-          dismissedBatterRuns: wicketDetails.dismissedBatterRuns ?? null,
-          dismissedBatterBalls: wicketDetails.dismissedBatterBalls ?? null,
-          description: wicketDetails.description ?? null,
-        }
-      : null
-
-  return {
-    id: ball?.id ?? null,
-    matchId: ball?.matchId ?? innings.matchId ?? null,
-    inningsId: ball?.inningsId ?? innings.id ?? null,
-    seq: ball?.seq ?? null,
-    overNumber: ball?.overNumber ?? null,
-    ballNumber: ball?.ballNumber ?? null,
-    batter: ball?.batterName ?? ball?.batter ?? null,
-    nonStriker: ball?.nonStrikerName ?? ball?.nonStriker ?? null,
-    bowler: ball?.bowlerName ?? ball?.bowler ?? null,
-    runs: ball?.totalRuns ?? ball?.runs ?? null,
-    runsOffBat: ball?.runsOffBat ?? null,
-    extras: ball?.extras ?? 0,
-    extraType: ball?.extraType ?? null,
-    isLegal: ball?.legalDelivery ?? ball?.isLegal ?? null,
-    isWicket: Boolean(ball?.isWicket ?? wicket),
-    wicket,
-    deliveredAt: toIso(ball?.deliveredAt ?? ball?.createdAt),
-  }
-}
-
-function serializeSnapshot(snapshot) {
-  if (!snapshot) return null
-  const runs = Number(snapshot.runs ?? 0)
-  const wickets = Number(snapshot.wickets ?? 0)
-  const legalBalls = Number(snapshot.legalBalls ?? 0)
-  return {
-    id: snapshot.id ?? null,
-    revision: snapshot.revision ?? null,
-    lastBallSeq: snapshot.lastBallSeq ?? null,
-    runs,
-    wickets,
-    legalBalls,
-    overs: formatOvers(legalBalls),
-    extrasTotal: Number(snapshot.extrasTotal ?? 0),
-    runRate: Number(snapshot.runRate ?? 0),
-    target: snapshot.target ?? null,
-    requiredRunRate:
-      snapshot.requiredRunRate === null || snapshot.requiredRunRate === undefined
-        ? null
-        : Number(snapshot.requiredRunRate),
-    createdAt: toIso(snapshot.createdAt),
-  }
-}
-
 export function createSimulatorService(options = {}) {
+  const providedStore = options.store
   const {
     store = createPrismaSimulatorStore(),
     redis = defaultRedis,
@@ -132,11 +73,11 @@ export function createSimulatorService(options = {}) {
       : parseDistributionConfig(env.simulator?.distribution ?? null)
 
   const notificationQueue =
-    pushQueueOption ??
-    (redis === defaultRedis ? defaultPushQueue : createPushQueue({ redisClient: redis }))
+    pushQueueOption ?? (providedStore ? null : defaultPushQueue)
   const runners = new Map()
 
   function enqueuePushEvent({ matchId, eventType, seq, batterName = null }) {
+    if (!notificationQueue) return
     void notificationQueue.enqueueEvent({ matchId, eventType, seq, batterName }).catch((error) => {
       log.warn('push notification queue enqueue failed', {
         matchId,
@@ -151,14 +92,6 @@ export function createSimulatorService(options = {}) {
     try {
       if (typeof broadcast === 'function') {
         await broadcast(message)
-      } else if (type === 'match.event' && data?.kind === 'ball') {
-        // Normalized ball frames travel the shared Redis channel used by every
-        // producer, so the WebSocket bridge has a single ingest path.
-        await publishBallEvent(redis, {
-          matchId,
-          ball: data,
-          source: data.source ?? 'SIMULATOR',
-        })
       } else {
         await publishRealtimeMessage(redis, message)
       }
@@ -168,14 +101,7 @@ export function createSimulatorService(options = {}) {
   }
 
   async function resetMatchState(matchId, reason) {
-    const summary = await store.resetMatch(matchId)
-    await publishEvent(matchId, {
-      kind: 'match.reset',
-      matchId,
-      reason,
-      resetAt: toIso(now()),
-      summary,
-    })
+    const summary = await store.resetMatch(matchId, { reason })
     return { delivered: false, reset: true, reason, summary }
   }
 
@@ -276,53 +202,8 @@ export function createSimulatorService(options = {}) {
       }
     }
 
-    // Every delivery is committed by recordDelivery above before any broadcast.
     const ball = persisted.ball ?? generated.delivery
-    const snapshot = persisted.snapshot ?? null
     const completion = persisted.completion ?? null
-    if (ball.isWicket ?? generated.delivery.isWicket) {
-      enqueuePushEvent({
-        matchId,
-        eventType: 'wicket',
-        seq: ball.seq ?? generated.delivery.seq,
-        batterName: persisted.wicket?.batterName ?? generated.delivery.wicket?.batterName,
-      })
-    }
-    if (completion?.inningsCompleted) {
-      enqueuePushEvent({
-        matchId,
-        eventType: completion.matchCompleted ? 'match_result' : 'innings_completed',
-        seq: ball.seq ?? generated.delivery.seq,
-      })
-    }
-    const payload = {
-      kind: 'ball',
-      matchId,
-      inningsId: openInnings.id,
-      inningsNumber: openInnings.inningsNumber ?? null,
-      seq: ball.seq ?? generated.delivery.seq,
-      outcome: generated.outcome,
-      ball: serializeBall(ball, openInnings, persisted.wicket),
-      snapshot: serializeSnapshot(snapshot),
-      completion,
-      source: 'SIMULATOR',
-    }
-
-    await publishEvent(matchId, payload)
-
-    if (completion?.inningsCompleted) {
-      await publishEvent(matchId, {
-        kind: 'innings.completed',
-        matchId,
-        inningsId: openInnings.id,
-        inningsNumber: completion.inningsNumber ?? openInnings.inningsNumber ?? null,
-        nextInningsId: completion.nextInningsId ?? null,
-        matchCompleted: completion.matchCompleted === true,
-        winnerTeamId: completion.winnerTeamId ?? null,
-        resultSummary: completion.resultSummary ?? null,
-        target: completion.target ?? null,
-      })
-    }
 
     return {
       delivered: true,

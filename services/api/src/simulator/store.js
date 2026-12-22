@@ -1,4 +1,5 @@
 import { prisma as defaultPrisma } from '../lib/prisma.js'
+import { KAFKA_TOPICS } from '../config/kafkaTopics.js'
 import { recordBall as defaultRecordBall } from '../services/scoring.service.js'
 import { ApiError } from '../utils/ApiError.js'
 import { DEMO_TEAMS, SIMULATOR_MATCH_ID } from './constants.js'
@@ -133,7 +134,7 @@ export function createPrismaSimulatorStore({
     })
   }
 
-  async function resetMatch(matchId) {
+  async function resetMatch(matchId, { reason = 'simulator_reset' } = {}) {
     return prisma.$transaction(
       async (tx) => {
         const locked = await tx.$queryRaw`
@@ -158,12 +159,19 @@ export function createPrismaSimulatorStore({
         const predictions = await tx.prediction.deleteMany({ where: { matchId } })
         const balls = await tx.ball.deleteMany({ where: { matchId } })
         const inningsDeleted = await tx.innings.deleteMany({ where: { matchId } })
-        const outbox = await tx.outboxEvent.deleteMany({
-          where: { aggregateType: 'match', aggregateId: matchId },
-        })
 
         const { battingTeamId, bowlingTeamId } = pickBattingTeam(match)
         const now = new Date()
+        const resetSummary = {
+          balls: balls.count,
+          wickets: wickets.count,
+          snapshots: snapshots.count,
+          commentary: commentary.count,
+          events: events.count,
+          predictions: predictions.count,
+          innings: inningsDeleted.count,
+        }
+        const eventSeq = match.lastEventSeq + 1
         await tx.innings.create({
           data: {
             matchId,
@@ -186,19 +194,38 @@ export function createPrismaSimulatorStore({
             winnerTeamId: null,
             resultSummary: null,
             endedAt: null,
+            lastEventSeq: eventSeq,
           },
         })
 
-        return {
-          balls: balls.count,
-          wickets: wickets.count,
-          snapshots: snapshots.count,
-          commentary: commentary.count,
-          events: events.count,
-          predictions: predictions.count,
-          innings: inningsDeleted.count,
-          outbox: outbox.count,
+        const payload = {
+          kind: 'match.reset',
+          matchId,
+          reason,
+          resetAt: now.toISOString(),
+          summary: resetSummary,
         }
+        await tx.matchEvent.create({
+          data: {
+            matchId,
+            seq: eventSeq,
+            type: 'STATUS_CHANGED',
+            source: 'SIMULATOR',
+            payload,
+          },
+        })
+        await tx.outboxEvent.create({
+          data: {
+            topic: KAFKA_TOPICS.BALL,
+            type: 'match.reset',
+            aggregateType: 'match',
+            aggregateId: matchId,
+            aggregateSequence: eventSeq,
+            payload,
+          },
+        })
+
+        return { ...resetSummary, outbox: 1 }
       },
       { maxWait: 5000, timeout: 15000 },
     )

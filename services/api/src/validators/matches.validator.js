@@ -50,6 +50,89 @@ export const simulateActionSchema = z
   })
   .strict()
 
+const wicketDetailsSchema = z
+  .object({
+    batterName: z.string().trim().min(1).max(80).optional(),
+    bowlerName: z.string().trim().min(1).max(80).optional(),
+    dismissalType: z.enum([
+      'BOWLED',
+      'CAUGHT',
+      'LBW',
+      'RUN_OUT',
+      'STUMPED',
+      'HIT_WICKET',
+      'CAUGHT_AND_BOWLED',
+      'RETIRED_HURT',
+      'OBSTRUCTING_THE_FIELD',
+      'TIMED_OUT',
+      'OTHER',
+    ]),
+    fielderName: z.string().trim().min(1).max(80).nullable().optional(),
+    dismissedBatterRuns: z.number().int().min(0).optional(),
+    dismissedBatterBalls: z.number().int().min(0).optional(),
+    description: z.string().trim().min(1).max(240).nullable().optional(),
+  })
+  .strict()
+
+export const scoreBallSchema = z
+  .object({
+    inningsId: z.string().trim().min(1).max(64),
+    batterName: z.string().trim().min(1).max(80),
+    bowlerName: z.string().trim().min(1).max(80),
+    nonStrikerName: z.string().trim().min(1).max(80).nullable().optional(),
+    runsOffBat: z.number().int().min(0).max(36).optional(),
+    extras: z.number().int().min(0).max(50).optional(),
+    extraType: z.enum(['WIDE', 'NO_BALL', 'BYE', 'LEG_BYE', 'PENALTY']).nullable().optional(),
+    isWicket: z.boolean().optional(),
+    wicket: wicketDetailsSchema.optional(),
+    eventId: z.string().trim().min(1).max(128).optional(),
+    deliveredAt: z.string().datetime().optional(),
+  })
+  .strict()
+  .superRefine((data, ctx) => {
+    const isWicket = data.isWicket === true
+    if (isWicket && !data.wicket) {
+      ctx.addIssue({
+        code: 'custom',
+        path: ['wicket'],
+        message: 'wicket details are required when isWicket is true.',
+      })
+    } else if (!isWicket && data.wicket !== undefined) {
+      ctx.addIssue({
+        code: 'custom',
+        path: ['wicket'],
+        message: 'wicket details were provided but isWicket is false.',
+      })
+    }
+
+    const extras = data.extras ?? 0
+    const hasExtraType = data.extraType !== undefined && data.extraType !== null
+    if ((extras > 0) !== hasExtraType) {
+      ctx.addIssue({
+        code: 'custom',
+        path: ['extraType'],
+        message: 'extras and extraType must be provided together.',
+      })
+    }
+
+    if (data.extraType === 'WIDE' && (data.runsOffBat ?? 0) > 0) {
+      ctx.addIssue({
+        code: 'custom',
+        path: ['runsOffBat'],
+        message: 'Runs scored off a wide are extras, not runs off bat.',
+      })
+    }
+  })
+
+export const replayDeliveriesSchema = z
+  .object({
+    deliveries: z
+      .array(scoreBallSchema)
+      .min(1, 'deliveries must contain at least one delivery.')
+      .max(500, 'deliveries cannot exceed 500 items per request.'),
+  })
+  .strict()
+
 export const PREDICTION_BUCKETS = ['0-5', '6-10', '11+']
 
 export const createPredictionSchema = z

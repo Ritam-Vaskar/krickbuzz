@@ -1,8 +1,7 @@
 import { prisma } from '../lib/prisma.js'
-import { aiQueue } from './ai-queue.service.js'
-import { pushQueue } from './push-queue.service.js'
-import { logger } from '../lib/logger.js'
+import { KAFKA_TOPICS } from '../config/kafkaTopics.js'
 import { lockPredictionsForOver, scoreOverInTransaction } from './prediction.service.js'
+import { serializeBallRowForRealtime } from '../websocket/ballEvents.js'
 import {
   buildResultSummary,
   formatOvers,
@@ -194,7 +193,8 @@ export async function recordBall(rawInput) {
           "source",
           "revision",
           "overs_per_innings" AS "oversPerInnings",
-          "last_ball_seq" AS "lastBallSeq"
+          "last_ball_seq" AS "lastBallSeq",
+          "last_event_seq" AS "lastEventSeq"
         FROM "matches"
         WHERE "id" = ${input.matchId}
         FOR UPDATE
@@ -372,12 +372,8 @@ export async function recordBall(rawInput) {
         },
       })
 
-      const lastEvent = await tx.matchEvent.findFirst({
-        where: { matchId: input.matchId },
-        orderBy: { seq: 'desc' },
-        select: { seq: true },
-      })
-      const eventSeq = (lastEvent?.seq ?? 0) + 1
+      const eventSeq = matchRow.lastEventSeq + 1
+      let nextEventSeq = eventSeq + 1
       const eventType = input.isWicket ? 'WICKET_RECORDED' : 'BALL_RECORDED'
       const eventPayload = {
         matchId: input.matchId,
@@ -409,11 +405,24 @@ export async function recordBall(rawInput) {
 
       const outboxEvent = await tx.outboxEvent.create({
         data: {
-          topic: 'match-events',
+          topic: KAFKA_TOPICS.BALL,
           type: input.isWicket ? 'match.wicket.recorded' : 'match.ball.recorded',
           aggregateType: 'match',
           aggregateId: input.matchId,
-          payload: eventPayload,
+          aggregateSequence: eventSeq,
+          payload: {
+            kind: 'ball',
+            matchId: input.matchId,
+            inningsId: input.inningsId,
+            inningsNumber: updatedInnings.inningsNumber,
+            seq,
+            ball: serializeBallRowForRealtime({
+              ...ball,
+              innings: { inningsNumber: updatedInnings.inningsNumber },
+              wicket,
+            }),
+            source: input.source,
+          },
         },
       })
 
@@ -432,7 +441,6 @@ export async function recordBall(rawInput) {
         })
       ) {
         const completedAt = new Date()
-        let nextEventSeq = eventSeq + 1
         const completedInnings = await tx.innings.update({
           where: { id: input.inningsId },
           data: { status: 'COMPLETED', completedAt },
@@ -463,10 +471,11 @@ export async function recordBall(rawInput) {
         })
         await tx.outboxEvent.create({
           data: {
-            topic: 'match-events',
+            topic: KAFKA_TOPICS.INNINGS_ENDED,
             type: 'match.innings.completed',
             aggregateType: 'match',
             aggregateId: input.matchId,
+            aggregateSequence: nextEventSeq - 1,
             payload: inningsCompletedPayload,
           },
         })
@@ -513,10 +522,11 @@ export async function recordBall(rawInput) {
           })
           await tx.outboxEvent.create({
             data: {
-              topic: 'match-events',
+              topic: KAFKA_TOPICS.NOTIFICATION,
               type: 'match.innings.started',
               aggregateType: 'match',
               aggregateId: input.matchId,
+              aggregateSequence: nextEventSeq - 1,
               payload: inningsStartedPayload,
             },
           })
@@ -589,10 +599,11 @@ export async function recordBall(rawInput) {
           })
           await tx.outboxEvent.create({
             data: {
-              topic: 'match-events',
+              topic: KAFKA_TOPICS.NOTIFICATION,
               type: 'match.completed',
               aggregateType: 'match',
               aggregateId: input.matchId,
+              aggregateSequence: nextEventSeq - 1,
               payload: matchCompletedPayload,
             },
           })
@@ -621,6 +632,11 @@ export async function recordBall(rawInput) {
         })
         if (!completionScore.idempotent) finalPredictionScore = completionScore
       }
+
+      finalMatch = await tx.match.update({
+        where: { id: input.matchId },
+        data: { lastEventSeq: nextEventSeq - 1 },
+      })
 
       let commentary = null
       if (input.commentary) {
@@ -664,68 +680,6 @@ export async function recordBall(rawInput) {
     },
     { maxWait: 5000, timeout: 15000 },
   )
-
-  if (!result.idempotent) {
-    void aiQueue.enqueueCommentary({
-      matchId: result.ball.matchId,
-      inningsId: result.ball.inningsId,
-      ballId: result.ball.id,
-      seq: result.ball.seq,
-    }).catch((error) => {
-      // Ball persistence and live delivery are already complete. Queue failure
-      // leaves the PENDING row retryable and never delays scoring.
-      logger.warn('ai commentary queue enqueue failed', {
-        matchId: result.ball.matchId,
-        ballId: result.ball.id,
-        seq: result.ball.seq,
-        errorName: error?.name ?? 'Error',
-      })
-    })
-
-    if (result.completion?.inningsCompleted) {
-      void aiQueue.enqueueInningsSummary({
-        matchId: result.match.id,
-        inningsId: result.completion.completedInningsId,
-        inningsNumber: result.completion.inningsNumber,
-      }).catch((error) => {
-        logger.warn('ai innings summary queue enqueue failed', {
-          matchId: result.match.id,
-          inningsId: result.completion.completedInningsId,
-          errorName: error?.name ?? 'Error',
-        })
-      })
-    }
-
-    if (result.ball.isWicket) {
-      void pushQueue.enqueueEvent({
-        matchId: result.ball.matchId,
-        eventType: 'wicket',
-        seq: result.ball.seq,
-        batterName: result.wicket?.batterName ?? result.ball.batterName,
-      }).catch((error) => {
-        logger.warn('push notification queue enqueue failed', {
-          matchId: result.ball.matchId,
-          eventType: 'wicket',
-          errorName: error?.name ?? 'Error',
-        })
-      })
-    }
-
-    if (result.completion?.inningsCompleted) {
-      const eventType = result.completion.matchCompleted ? 'match_result' : 'innings_completed'
-      void pushQueue.enqueueEvent({
-        matchId: result.match.id,
-        eventType,
-        seq: result.ball.seq,
-      }).catch((error) => {
-        logger.warn('push notification queue enqueue failed', {
-          matchId: result.match.id,
-          eventType,
-          errorName: error?.name ?? 'Error',
-        })
-      })
-    }
-  }
 
   return result
 }

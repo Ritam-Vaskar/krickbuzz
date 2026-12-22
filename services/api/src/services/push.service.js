@@ -141,7 +141,7 @@ export function createPushService({
     const data = event?.data ?? {}
     const eventType = data.eventType
     const wicket = eventType === 'wicket'
-    const supported = new Set(['wicket', 'match_started', 'innings_completed', 'match_result'])
+    const supported = new Set(['wicket', 'match_started', 'innings_started', 'innings_completed', 'match_result'])
     if (!supported.has(eventType) || typeof data.matchId !== 'string') return
     if (!configured) {
       log.warn('push notification event skipped because VAPID is not configured', { eventType })
@@ -173,6 +173,8 @@ export function createPushService({
           body:
             eventType === 'match_started'
               ? 'The match has started.'
+              : eventType === 'innings_started'
+                ? 'The next innings has started.'
               : eventType === 'innings_completed'
                 ? 'The innings has ended.'
                 : 'The match is complete.',
