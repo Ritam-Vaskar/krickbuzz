@@ -24,7 +24,7 @@ function Backdrop() {
   )
 }
 
-export default function LiveScoreboard({ match, momentum = [] }) {
+export default function LiveScoreboard({ match, momentum = [], isCurrent = true }) {
   const isLive = match.status === 'live'
   const live = match.live
   const currentInnings = getCurrentInnings(match)
@@ -40,7 +40,7 @@ export default function LiveScoreboard({ match, momentum = [] }) {
     return (
       <>
         <section
-          aria-label="Live scoreboard"
+          aria-label={isCurrent ? 'Live scoreboard' : 'Last confirmed score'}
           className="reveal relative isolate mt-7 overflow-hidden rounded-[1.9rem] border border-border bg-surface shadow-[0_30px_90px_-55px_rgba(0,0,0,0.95)]"
           style={{ animationDelay: '80ms' }}
         >
@@ -49,7 +49,7 @@ export default function LiveScoreboard({ match, momentum = [] }) {
           <div className="relative p-5 sm:p-7 lg:p-8">
             <div className="flex flex-wrap items-center justify-between gap-3">
               <p className="font-mono text-[10px] font-semibold uppercase tracking-[0.18em] text-muted-foreground">
-                {currentInnings.label} · In progress
+                {currentInnings.label} · {isCurrent ? 'In progress' : 'Last confirmed in progress'}
               </p>
               <span className="font-mono text-[10px] uppercase tracking-[0.14em] text-subtle-foreground">
                 {match.format} · {match.stage}

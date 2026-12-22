@@ -168,6 +168,8 @@ model User {
   moderatedChatMessages ChatMessage[]  @relation("ChatMessageModerator")
   notifications         Notification[]
   matchEvents           MatchEvent[]   @relation("MatchEventActor")
+  pushSubscriptions     PushSubscription[]
+  notificationPreference NotificationPreference?
 
   @@index([role])
   @@index([status])
@@ -574,6 +576,35 @@ model Notification {
   @@index([matchId])
   @@index([expiresAt])
   @@map("notifications")
+}
+
+model PushSubscription {
+  id             String    @id @default(cuid())
+  userId         String    @map("user_id")
+  endpoint       String    @unique @db.VarChar(2048)
+  p256dh         String    @db.VarChar(256)
+  auth           String    @db.VarChar(256)
+  expirationTime DateTime? @map("expiration_time")
+  createdAt      DateTime  @default(now()) @map("created_at")
+  updatedAt      DateTime  @updatedAt @map("updated_at")
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
+  @@map("push_subscriptions")
+}
+
+model NotificationPreference {
+  id          String   @id @default(cuid())
+  userId      String   @unique @map("user_id")
+  wickets     Boolean  @default(true)
+  matchEvents Boolean  @default(true) @map("match_events")
+  createdAt   DateTime @default(now()) @map("created_at")
+  updatedAt   DateTime @updatedAt @map("updated_at")
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@map("notification_preferences")
 }
 
 // ---------------------------------------------------------------------------

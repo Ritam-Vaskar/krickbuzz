@@ -2,8 +2,9 @@
 
 import Link from 'next/link'
 import { usePathname } from 'next/navigation'
-import { Home, Radio, Trophy, UserRound } from 'lucide-react'
+import { Home, Radio, ShieldCheck, Trophy, UserRound } from 'lucide-react'
 import { cn } from '@/lib/utils'
+import { useAuth } from '@/components/auth/auth-provider'
 
 const items = [
   {
@@ -34,6 +35,10 @@ const items = [
 
 export default function MobileNav() {
   const pathname = usePathname()
+  const { isAdmin } = useAuth()
+  const visibleItems = isAdmin
+    ? [...items.slice(0, -1), { href: '/admin', label: 'Admin', icon: ShieldCheck, isActive: (path) => path.startsWith('/admin') }]
+    : items
 
   return (
     <nav
@@ -41,7 +46,7 @@ export default function MobileNav() {
       className="fixed inset-x-0 bottom-0 z-50 border-t border-border/90 bg-surface/95 pb-[env(safe-area-inset-bottom)] backdrop-blur-xl md:hidden"
     >
       <div className="grid grid-cols-4 px-3">
-        {items.map((item) => {
+        {visibleItems.map((item) => {
           const active = item.isActive(pathname)
           const Icon = item.icon
 

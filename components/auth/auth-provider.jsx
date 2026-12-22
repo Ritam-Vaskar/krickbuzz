@@ -1,6 +1,7 @@
 'use client'
 
 import { createContext, useCallback, useContext, useEffect, useMemo, useState } from 'react'
+import { useRouter } from 'next/navigation'
 import { isDevelopmentMockEnabled } from '@/lib/config'
 import * as authService from '@/services/auth'
 import { subscribeAuthSession } from '@/services/auth-session'
@@ -16,21 +17,29 @@ export function useAuth() {
 }
 
 export default function AuthProvider({ children }) {
+  const router = useRouter()
   const previewMode = isDevelopmentMockEnabled()
   const [user, setUser] = useState(null)
   const [status, setStatus] = useState(previewMode ? 'unauthenticated' : 'loading')
+  const [sessionExpired, setSessionExpired] = useState(false)
 
   useEffect(() => {
     return subscribeAuthSession((event) => {
       if (event.type === 'authenticated') {
         setUser(event.user)
         setStatus('authenticated')
+        setSessionExpired(false)
       } else if (event.type === 'unauthenticated') {
         setUser(null)
         setStatus('unauthenticated')
+        setSessionExpired(event.reason === 'expired')
+        if (event.reason === 'expired' && typeof window !== 'undefined') {
+          const next = `${window.location.pathname}${window.location.search}`
+          router.replace(`/login?reason=session-expired&next=${encodeURIComponent(next)}`)
+        }
       }
     })
-  }, [])
+  }, [router])
 
   useEffect(() => {
     if (previewMode) return undefined
@@ -42,6 +51,7 @@ export default function AuthProvider({ children }) {
         if (cancelled) return
         setUser(restoredUser)
         setStatus('authenticated')
+        setSessionExpired(false)
       })
       .catch(() => {
         if (cancelled) return
@@ -58,6 +68,7 @@ export default function AuthProvider({ children }) {
     const nextUser = await authService.login(credentials)
     setUser(nextUser)
     setStatus('authenticated')
+    setSessionExpired(false)
     return nextUser
   }, [])
 
@@ -65,6 +76,7 @@ export default function AuthProvider({ children }) {
     const nextUser = await authService.signup(details)
     setUser(nextUser)
     setStatus('authenticated')
+    setSessionExpired(false)
     return nextUser
   }, [])
 
@@ -99,6 +111,7 @@ export default function AuthProvider({ children }) {
     () => ({
       user,
       status,
+      sessionExpired,
       isAuthenticated: status === 'authenticated' && Boolean(user),
       isAdmin: user?.role === 'ADMIN',
       previewMode,
@@ -108,7 +121,7 @@ export default function AuthProvider({ children }) {
       logoutAll,
       refreshUser,
     }),
-    [user, status, previewMode, login, signup, logout, logoutAll, refreshUser],
+    [user, status, sessionExpired, previewMode, login, signup, logout, logoutAll, refreshUser],
   )
 
   return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>

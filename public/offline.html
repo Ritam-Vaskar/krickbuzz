@@ -1,0 +1,34 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <meta name="theme-color" content="#070c11">
+    <title>Offline · Krikbuzz Live</title>
+    <style>
+      :root { color-scheme: dark; font-family: system-ui, sans-serif; background: #070c11; color: #f3f5f7; }
+      body { box-sizing: border-box; max-width: 760px; margin: 0 auto; padding: 48px 20px; }
+      .eyebrow { color: #c4ff3d; font: 600 11px/1.4 monospace; letter-spacing: .18em; text-transform: uppercase; }
+      h1 { margin: 12px 0; font-size: clamp(32px, 8vw, 52px); letter-spacing: -.05em; }
+      p { color: #a7b0b8; line-height: 1.6; }
+      .card { margin-top: 20px; padding: 18px; border: 1px solid #29313a; border-radius: 20px; background: #111820; }
+      .score { color: #f3f5f7; font: 600 18px/1.4 monospace; }
+      .meta { color: #98a2ad; font: 11px/1.6 monospace; text-transform: uppercase; }
+      .status { display: inline-block; padding: 5px 9px; border: 1px solid #6c5555; border-radius: 99px; color: #ffb6a8; font: 600 10px monospace; letter-spacing: .1em; }
+      a { display: inline-block; margin-top: 22px; color: #c4ff3d; }
+      #cached-matches { display: grid; gap: 12px; margin-top: 22px; }
+    </style>
+  </head>
+  <body>
+    <p class="eyebrow">Krikbuzz Live</p>
+    <span class="status">OFFLINE · SCORES ARE NOT LIVE</span>
+    <h1>You’re offline.</h1>
+    <p>Showing only scorecards and recent ball history saved on this device. These scores are the last confirmed sync, not live updates.</p>
+    <section aria-labelledby="cached-heading">
+      <h2 id="cached-heading">Saved match scorecards</h2>
+      <div id="cached-matches"><p>Looking for saved scorecards…</p></div>
+    </section>
+    <a href="/">Try Krikbuzz Live again</a>
+    <script src="/offline.js" defer></script>
+  </body>
+</html>

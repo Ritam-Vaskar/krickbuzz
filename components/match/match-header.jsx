@@ -5,7 +5,19 @@ import DataNotice from '@/components/shared/data-notice'
 import { formatMatchDay, formatMatchTime } from '@/lib/format'
 import ConnectionStatus from './connection-status'
 
-export default function MatchHeader({ match, source, connection, lastUpdatedAt, onRetry }) {
+export default function MatchHeader({
+  match,
+  source,
+  connection,
+  lastUpdatedAt,
+  isCachedSnapshot,
+  onRetry,
+}) {
+  const cachedConnection = isCachedSnapshot && connection === 'live' ? 'reconnecting' : connection
+  const status =
+    match.status === 'live' && (cachedConnection !== 'live' || isCachedSnapshot)
+      ? 'stale'
+      : match.status
   return (
     <header>
       <DataNotice source={source} className="mb-6" />
@@ -20,8 +32,9 @@ export default function MatchHeader({ match, source, connection, lastUpdatedAt, 
         </Link>
 
         <ConnectionStatus
-          connection={connection}
+          connection={cachedConnection}
           lastUpdatedAt={lastUpdatedAt}
+          isCachedSnapshot={isCachedSnapshot}
           onRetry={onRetry}
           emphasizeLive={match.status === 'live'}
         />
@@ -29,9 +42,9 @@ export default function MatchHeader({ match, source, connection, lastUpdatedAt, 
 
       <div className="reveal mt-5">
         <div className="flex flex-wrap items-center gap-2.5">
-          <StatusPill status={match.status} />
+          <StatusPill status={status} />
           <span className="font-mono text-[10px] font-semibold uppercase tracking-[0.18em] text-muted-foreground">
-            {match.league} · {match.stage}
+            {match.league || match.format}{match.stage ? ` · ${match.stage}` : ''}
           </span>
         </div>
 
@@ -43,7 +56,7 @@ export default function MatchHeader({ match, source, connection, lastUpdatedAt, 
         <div className="mt-4 flex flex-wrap items-center gap-x-5 gap-y-2 text-xs text-muted-foreground">
           <span className="inline-flex items-center gap-1.5">
             <MapPin size={13} aria-hidden="true" />
-            {match.venue}
+            {match.venue || 'Venue to be confirmed'}
           </span>
           <span className="inline-flex items-center gap-1.5">
             <CalendarDays size={13} aria-hidden="true" />

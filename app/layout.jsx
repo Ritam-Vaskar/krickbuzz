@@ -5,6 +5,7 @@ import AuthProvider from '@/components/auth/auth-provider'
 import SiteHeader from '@/components/layout/site-header'
 import SiteFooter from '@/components/layout/site-footer'
 import MobileNav from '@/components/layout/mobile-nav'
+import PwaManager from '@/components/pwa/pwa-manager'
 
 const geistSans = Geist({
   subsets: ['latin'],
@@ -26,6 +27,16 @@ export const metadata = {
   description:
     'Live cricket scores, chase equations, match centres and fan leaderboards — sharp, fast and built for matchdays.',
   applicationName: 'Krikbuzz Live',
+  manifest: '/manifest.webmanifest',
+  appleWebApp: {
+    capable: true,
+    title: 'Krikbuzz Live',
+    statusBarStyle: 'black-translucent',
+  },
+  icons: {
+    icon: '/icon.svg',
+    apple: '/icons/icon-192.png',
+  },
   keywords: ['cricket scores', 'live cricket', 'cricket leaderboard', 'match centre'],
   openGraph: {
     title: 'Krikbuzz Live',
@@ -49,6 +60,7 @@ export default function RootLayout({ children }) {
     <html lang="en" className={`${geistSans.variable} ${geistMono.variable} bg-background`}>
       <body className="min-h-dvh bg-background font-sans text-foreground antialiased">
         <AuthProvider>
+          <PwaManager />
           <a
             href="#main"
             className="sr-only focus:not-sr-only focus:fixed focus:left-4 focus:top-4 focus:z-[70] focus:rounded-full focus:bg-primary focus:px-4 focus:py-2 focus:text-sm focus:font-medium focus:text-primary-foreground"

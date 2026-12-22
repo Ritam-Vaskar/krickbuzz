@@ -7,11 +7,11 @@ import { readEntity } from './normalize'
 /**
  * Express API contract
  * ----------------------------------------------------------------------------
- * GET /users/me   (expects the Express session cookie)
+ * GET /auth/me    (uses the in-memory access token)
  *   -> { data: Profile }   (or { user: Profile })
  */
 
-const ENDPOINT = '/users/me'
+const ENDPOINT = '/auth/me'
 
 export async function getProfile({ cookie } = {}) {
   if (isDevelopmentMockEnabled()) {

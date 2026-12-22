@@ -4,6 +4,7 @@ import { securityRouter } from './security.routes.js'
 import { authRouter } from './auth.routes.js'
 import { adminRouter } from './admin.routes.js'
 import { matchesRouter } from './matches.routes.js'
+import { notificationsRouter } from './notifications.routes.js'
 import { issueCsrfToken, csrfProtection } from '../middleware/csrf.js'
 import { apiRateLimiter } from '../middleware/rateLimit.js'
 
@@ -23,3 +24,4 @@ apiRouter.use('/', securityRouter)
 apiRouter.use('/auth', authRouter)
 apiRouter.use('/admin', adminRouter)
 apiRouter.use('/matches', matchesRouter)
+apiRouter.use('/notifications', notificationsRouter)

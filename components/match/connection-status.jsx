@@ -23,6 +23,7 @@ export default function ConnectionStatus({
   lastUpdatedAt,
   onRetry,
   emphasizeLive = true,
+  isCachedSnapshot = false,
   className,
 }) {
   const [now, setNow] = useState(null)
@@ -60,6 +61,12 @@ export default function ConnectionStatus({
             <RefreshCw size={12} aria-hidden="true" className="motion-safe:animate-spin" />
           )}
           {labels[state]}
+        </span>
+      ) : null}
+
+      {isCachedSnapshot ? (
+        <span className="rounded-full border border-border-strong bg-background/50 px-2.5 py-1 font-mono text-[10px] font-semibold uppercase leading-none tracking-[0.14em] text-muted-foreground">
+          Cached score
         </span>
       ) : null}
 

@@ -22,6 +22,7 @@ import {
   revokeSession as revokeSessionRequest,
 } from '@/services/auth'
 import { useAuth } from '@/components/auth/auth-provider'
+import PushNotificationSettings from './push-notification-settings'
 
 const LAST_USED_FORMATTER = new Intl.DateTimeFormat('en-IN', {
   dateStyle: 'medium',
@@ -378,6 +379,8 @@ export default function AccountDashboard() {
             </Button>
           </form>
         </section>
+
+        <PushNotificationSettings />
       </div>
     </div>
   )

@@ -3,6 +3,7 @@
 import Link from 'next/link'
 import { usePathname } from 'next/navigation'
 import { cn } from '@/lib/utils'
+import { useAuth } from '@/components/auth/auth-provider'
 
 const links = [
   {
@@ -24,10 +25,12 @@ const links = [
 
 export default function DesktopNav() {
   const pathname = usePathname()
+  const { isAdmin } = useAuth()
+  const visibleLinks = isAdmin ? links : links.filter((link) => link.href !== '/admin')
 
   return (
     <nav aria-label="Primary" className="hidden items-center gap-1 md:flex">
-      {links.map((link) => {
+      {visibleLinks.map((link) => {
         const active = link.isActive(pathname)
 
         return (

@@ -18,6 +18,7 @@ import { generateDelivery } from '../simulator/engine.js'
 import { createRedisLeaseLock } from '../simulator/leaseLock.js'
 import { formatOvers, isInningsComplete } from '../simulator/rules.js'
 import { createPrismaSimulatorStore } from '../simulator/store.js'
+import { createPushQueue, pushQueue as defaultPushQueue } from './push-queue.service.js'
 
 const FATAL_ERROR_CODES = new Set([
   'MATCH_NOT_FOUND',
@@ -103,6 +104,7 @@ export function createSimulatorService(options = {}) {
   const {
     store = createPrismaSimulatorStore(),
     redis = defaultRedis,
+    pushQueue: pushQueueOption = null,
     broadcast = null,
     log = defaultLogger,
     distribution: distributionOption = undefined,
@@ -129,7 +131,20 @@ export function createSimulatorService(options = {}) {
       ? parseDistributionConfig(distributionOption)
       : parseDistributionConfig(env.simulator?.distribution ?? null)
 
+  const notificationQueue =
+    pushQueueOption ??
+    (redis === defaultRedis ? defaultPushQueue : createPushQueue({ redisClient: redis }))
   const runners = new Map()
+
+  function enqueuePushEvent({ matchId, eventType, seq, batterName = null }) {
+    void notificationQueue.enqueueEvent({ matchId, eventType, seq, batterName }).catch((error) => {
+      log.warn('push notification queue enqueue failed', {
+        matchId,
+        eventType,
+        errorName: error?.name ?? 'Error',
+      })
+    })
+  }
 
   async function publishEvent(matchId, data, type = 'match.event') {
     const message = { room: `match:${matchId}`, frame: { type, data } }
@@ -265,6 +280,21 @@ export function createSimulatorService(options = {}) {
     const ball = persisted.ball ?? generated.delivery
     const snapshot = persisted.snapshot ?? null
     const completion = persisted.completion ?? null
+    if (ball.isWicket ?? generated.delivery.isWicket) {
+      enqueuePushEvent({
+        matchId,
+        eventType: 'wicket',
+        seq: ball.seq ?? generated.delivery.seq,
+        batterName: persisted.wicket?.batterName ?? generated.delivery.wicket?.batterName,
+      })
+    }
+    if (completion?.inningsCompleted) {
+      enqueuePushEvent({
+        matchId,
+        eventType: completion.matchCompleted ? 'match_result' : 'innings_completed',
+        seq: ball.seq ?? generated.delivery.seq,
+      })
+    }
     const payload = {
       kind: 'ball',
       matchId,
@@ -467,6 +497,7 @@ export function createSimulatorService(options = {}) {
         lockTtlMs,
         startedAt: toIso(controller.startedAt),
       })
+      enqueuePushEvent({ matchId, eventType: 'match_started' })
 
       controller.promise = runLoop(controller)
 

@@ -59,14 +59,16 @@ export default function PodiumCard({ entry, featured = false }) {
           <h3 className="truncate text-lg font-semibold tracking-[-0.03em] text-foreground">
             {entry.name}
           </h3>
-          <p className="mt-0.5 truncate text-xs text-subtle-foreground">{entry.handle}</p>
+          {entry.handle ? <p className="mt-0.5 truncate text-xs text-subtle-foreground">{entry.handle}</p> : null}
         </div>
       </div>
 
-      <div className="mt-5 flex items-center gap-2 text-xs text-muted-foreground">
-        <TeamMark team={entry.team} size="xs" />
-        <span className="truncate">{entry.team?.name}</span>
-      </div>
+      {entry.team ? (
+        <div className="mt-5 flex items-center gap-2 text-xs text-muted-foreground">
+          <TeamMark team={entry.team} size="xs" />
+          <span className="truncate">{entry.team.name}</span>
+        </div>
+      ) : null}
 
       <div className="mt-5 flex flex-1 items-end justify-between gap-4 border-t border-border/80 pt-5">
         <div>
@@ -79,18 +81,22 @@ export default function PodiumCard({ entry, featured = false }) {
         </div>
 
         <div className="flex flex-col items-end gap-1.5 text-right">
-          <span className="inline-flex items-center gap-1.5 text-xs text-muted-foreground">
-            <Target size={13} aria-hidden="true" className="text-primary" />
-            {entry.accuracy}% accuracy
-          </span>
-          <span className="inline-flex items-center gap-1.5 text-xs text-muted-foreground">
-            <Flame
-              size={13}
-              aria-hidden="true"
-              className={entry.streak > 0 ? 'text-primary' : 'text-subtle-foreground'}
-            />
-            {entry.streak > 0 ? `${entry.streak}-pick streak` : 'No active streak'}
-          </span>
+          {entry.accuracy !== undefined && entry.accuracy !== null ? (
+            <span className="inline-flex items-center gap-1.5 text-xs text-muted-foreground">
+              <Target size={13} aria-hidden="true" className="text-primary" />
+              {entry.accuracy}% accuracy
+            </span>
+          ) : null}
+          {entry.streak !== undefined && entry.streak !== null ? (
+            <span className="inline-flex items-center gap-1.5 text-xs text-muted-foreground">
+              <Flame
+                size={13}
+                aria-hidden="true"
+                className={entry.streak > 0 ? 'text-primary' : 'text-subtle-foreground'}
+              />
+              {entry.streak > 0 ? `${entry.streak}-pick streak` : 'No active streak'}
+            </span>
+          ) : null}
         </div>
       </div>
     </article>

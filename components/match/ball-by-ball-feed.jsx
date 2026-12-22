@@ -1,4 +1,5 @@
 import { cn } from '@/lib/utils'
+import { Sparkles } from 'lucide-react'
 import BallChip from './ball-chip'
 
 function groupBalls(balls, order) {
@@ -64,7 +65,15 @@ export default function BallByBallFeed({ balls = [], order = 'newest', className
                   </span>
 
                   <div className="min-w-0">
-                    <p className="text-pretty text-sm leading-6 text-foreground/90">{ball.text}</p>
+                    <p className="text-pretty text-sm leading-6 text-foreground/90">
+                      {ball.text}
+                      {ball.aiGenerated ? (
+                        <span className="ml-2 inline-flex items-center gap-1 align-middle font-mono text-[9px] font-medium uppercase tracking-[0.12em] text-primary">
+                          <Sparkles size={10} aria-hidden="true" />
+                          AI-generated
+                        </span>
+                      ) : null}
+                    </p>
                     <p className="mt-1 font-mono text-[10px] uppercase tracking-[0.12em] text-subtle-foreground">
                       {ball.scoreAfter}
                       {ball.wicket ? <span className="text-wicket"> · Wicket</span> : null}

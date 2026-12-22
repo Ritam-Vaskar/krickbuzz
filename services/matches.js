@@ -4,6 +4,7 @@ import { devMatches } from '@/lib/dev/mock-data'
 import { ApiError } from './api-error'
 import { apiRequest } from './http'
 import { readCollection, readEntity } from './normalize'
+import { normalizeMatch, normalizeStatus } from './match-data'
 
 /**
  * Express API contract
@@ -39,11 +40,12 @@ export async function getMatches({ status } = {}) {
     return { items: sortMatches(items, status), source: DATA_SOURCES.mock }
   }
 
-  const query = status ? `?status=${encodeURIComponent(status)}` : ''
+  const queryStatus = normalizeStatus(status)
+  const query = queryStatus ? `?status=${encodeURIComponent(queryStatus)}` : ''
   const payload = await apiRequest(`${ENDPOINT}${query}`)
   const items = readCollection(payload, 'matches', ['matches', 'items'])
 
-  return { items: sortMatches(items, status), source: DATA_SOURCES.api }
+  return { items: sortMatches(items.map(normalizeMatch), status), source: DATA_SOURCES.api }
 }
 
 export async function getHomeMatches() {
@@ -84,7 +86,7 @@ export async function getMatchById(matchId) {
   const payload = await apiRequest(`${ENDPOINT}/${encodeURIComponent(matchId)}`)
 
   return {
-    match: readEntity(payload, 'match', ['match']),
+    match: normalizeMatch(readEntity(payload, 'match', ['match'])),
     source: DATA_SOURCES.api,
   }
 }

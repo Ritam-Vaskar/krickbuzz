@@ -1,5 +1,6 @@
 import { prisma } from '../lib/prisma.js'
 import { aiQueue } from './ai-queue.service.js'
+import { pushQueue } from './push-queue.service.js'
 import { logger } from '../lib/logger.js'
 import { lockPredictionsForOver, scoreOverInTransaction } from './prediction.service.js'
 import {
@@ -690,6 +691,36 @@ export async function recordBall(rawInput) {
         logger.warn('ai innings summary queue enqueue failed', {
           matchId: result.match.id,
           inningsId: result.completion.completedInningsId,
+          errorName: error?.name ?? 'Error',
+        })
+      })
+    }
+
+    if (result.ball.isWicket) {
+      void pushQueue.enqueueEvent({
+        matchId: result.ball.matchId,
+        eventType: 'wicket',
+        seq: result.ball.seq,
+        batterName: result.wicket?.batterName ?? result.ball.batterName,
+      }).catch((error) => {
+        logger.warn('push notification queue enqueue failed', {
+          matchId: result.ball.matchId,
+          eventType: 'wicket',
+          errorName: error?.name ?? 'Error',
+        })
+      })
+    }
+
+    if (result.completion?.inningsCompleted) {
+      const eventType = result.completion.matchCompleted ? 'match_result' : 'innings_completed'
+      void pushQueue.enqueueEvent({
+        matchId: result.match.id,
+        eventType,
+        seq: result.ball.seq,
+      }).catch((error) => {
+        logger.warn('push notification queue enqueue failed', {
+          matchId: result.match.id,
+          eventType,
           errorName: error?.name ?? 'Error',
         })
       })

@@ -36,9 +36,9 @@ export function setAuthenticatedSession({ token, user }) {
   emit({ type: 'authenticated', user })
 }
 
-export function clearAuthState() {
+export function clearAuthState(reason = null) {
   accessToken = null
-  emit({ type: 'unauthenticated' })
+  emit({ type: 'unauthenticated', reason })
 }
 
 function requireApiBaseUrl() {
@@ -103,12 +103,11 @@ export function refreshAccessToken() {
   if (refreshPromise) return refreshPromise
 
   refreshPromise = (async () => {
-    const baseUrl = requireApiBaseUrl()
-    const csrf = await ensureCsrfToken()
-
-    let response
+    const hadSession = Boolean(accessToken)
     try {
-      response = await fetch(`${baseUrl}/auth/refresh`, {
+      const baseUrl = requireApiBaseUrl()
+      const csrf = await ensureCsrfToken()
+      const response = await fetch(`${baseUrl}/auth/refresh`, {
         method: 'POST',
         credentials: 'include',
         cache: 'no-store',
@@ -117,35 +116,35 @@ export function refreshAccessToken() {
           [csrf.headerName]: csrf.token,
         },
       })
+
+      const payload = await response.json().catch(() => null)
+      if (!response.ok) {
+        throw new ApiError(payload?.message || 'Your session has expired. Please sign in again.', {
+          status: response.status,
+          code: typeof payload?.code === 'string' ? payload.code : 'REFRESH_FAILED',
+          details: payload,
+        })
+      }
+
+      const token = payload?.token
+      const user = payload?.user
+      if (typeof token !== 'string' || !user) {
+        throw new ApiError('Unexpected response while refreshing your session.', {
+          code: 'INVALID_RESPONSE',
+        })
+      }
+
+      accessToken = token
+      emit({ type: 'authenticated', user })
+      return { token, user }
     } catch (error) {
+      clearAuthState(hadSession ? 'expired' : null)
+      if (error instanceof ApiError) throw error
       throw new ApiError('Unable to reach the account service. Check your connection and try again.', {
         code: 'NETWORK_ERROR',
         cause: error,
       })
     }
-
-    const payload = await response.json().catch(() => null)
-    if (!response.ok) {
-      clearAuthState()
-      throw new ApiError(payload?.message || 'Your session has expired. Please sign in again.', {
-        status: response.status,
-        code: typeof payload?.code === 'string' ? payload.code : 'REFRESH_FAILED',
-        details: payload,
-      })
-    }
-
-    const token = payload?.token
-    const user = payload?.user
-    if (typeof token !== 'string' || !user) {
-      clearAuthState()
-      throw new ApiError('Unexpected response while refreshing your session.', {
-        code: 'INVALID_RESPONSE',
-      })
-    }
-
-    accessToken = token
-    emit({ type: 'authenticated', user })
-    return { token, user }
   })().finally(() => {
     refreshPromise = null
   })

@@ -5,12 +5,14 @@ const styles = {
   live: 'border-primary/25 bg-primary/10 text-primary',
   upcoming: 'border-border-strong bg-foreground/[0.04] text-muted-foreground',
   completed: 'border-border-strong bg-background/50 text-muted-foreground',
+  stale: 'border-border-strong bg-background/50 text-muted-foreground',
 }
 
 const labels = {
   live: 'Live',
   upcoming: 'Upcoming',
   completed: 'Final',
+  stale: 'Last confirmed live',
 }
 
 export default function StatusPill({ status = 'upcoming', className }) {

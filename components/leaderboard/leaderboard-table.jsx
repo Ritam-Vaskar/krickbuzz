@@ -82,19 +82,21 @@ export default function LeaderboardTable({
               <InitialsAvatar initials={entry.initials} tone={entry.team?.tone} size="sm" />
               <div className="min-w-0">
                 <p className="truncate text-sm font-medium text-foreground">{entry.name}</p>
-                <p className="truncate text-xs text-subtle-foreground">{entry.handle}</p>
+                {entry.handle ? <p className="truncate text-xs text-subtle-foreground">{entry.handle}</p> : null}
               </div>
             </div>
 
             <div className="hidden min-w-0 items-center gap-2 sm:flex">
-              <TeamMark team={entry.team} size="xs" />
-              <span className="truncate text-xs text-muted-foreground">
-                {entry.team?.shortName}
-              </span>
+              {entry.team ? (
+                <>
+                  <TeamMark team={entry.team} size="xs" />
+                  <span className="truncate text-xs text-muted-foreground">{entry.team.shortName}</span>
+                </>
+              ) : <span className="text-xs text-subtle-foreground">—</span>}
             </div>
 
             <span className="hidden text-right font-mono text-xs text-muted-foreground sm:block">
-              {entry.correctPicks}
+              {entry.correctPicks ?? '—'}
             </span>
 
             <span
@@ -103,7 +105,7 @@ export default function LeaderboardTable({
                 entry.accuracy >= 75 ? 'text-primary' : 'text-muted-foreground',
               )}
             >
-              {entry.accuracy}%
+              {entry.accuracy === undefined || entry.accuracy === null ? '—' : `${entry.accuracy}%`}
             </span>
 
             <span className="text-right font-mono text-sm font-semibold text-foreground">

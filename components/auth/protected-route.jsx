@@ -2,7 +2,7 @@
 
 import { useEffect } from 'react'
 import Link from 'next/link'
-import { useRouter } from 'next/navigation'
+import { usePathname, useRouter } from 'next/navigation'
 import { LoaderCircle, ShieldAlert } from 'lucide-react'
 import { buttonStyles } from '@/components/ui/button'
 import { useAuth } from './auth-provider'
@@ -18,14 +18,16 @@ function StatusPanel({ children }) {
 }
 
 export default function ProtectedRoute({ children, requiredRole, fallback = null }) {
-  const { user, status, isAuthenticated } = useAuth()
+  const { user, status, isAuthenticated, sessionExpired } = useAuth()
   const router = useRouter()
+  const pathname = usePathname()
 
   useEffect(() => {
     if (status === 'unauthenticated') {
-      router.replace('/login')
+      const next = encodeURIComponent(pathname || '/')
+      router.replace(`/login?next=${next}${sessionExpired ? '&reason=session-expired' : ''}`)
     }
-  }, [status, router])
+  }, [status, router, pathname, sessionExpired])
 
   if (status === 'loading') {
     return (

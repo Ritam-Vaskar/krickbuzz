@@ -75,21 +75,25 @@ export default function StandingsPreview({ entries = [] }) {
                       <span className="block truncate text-sm font-medium text-foreground">
                         {entry.name}
                       </span>
-                      <span className="block truncate text-[11px] text-subtle-foreground">
-                        {entry.handle}
-                      </span>
+                      {entry.handle ? (
+                        <span className="block truncate text-[11px] text-subtle-foreground">
+                          {entry.handle}
+                        </span>
+                      ) : null}
                     </span>
                   </span>
 
                   <span className="hidden min-w-0 items-center gap-2 sm:flex">
-                    <TeamMark team={entry.team} size="xs" />
-                    <span className="truncate text-xs text-muted-foreground">
-                      {entry.team?.shortName}
-                    </span>
+                    {entry.team ? (
+                      <>
+                        <TeamMark team={entry.team} size="xs" />
+                        <span className="truncate text-xs text-muted-foreground">{entry.team.shortName}</span>
+                      </>
+                    ) : <span className="text-xs text-subtle-foreground">—</span>}
                   </span>
 
                   <span className="hidden text-right font-mono text-xs text-muted-foreground sm:block">
-                    {entry.accuracy}%
+                    {entry.accuracy === undefined || entry.accuracy === null ? '—' : `${entry.accuracy}%`}
                   </span>
 
                   <span className="text-right font-mono text-sm font-semibold text-foreground">

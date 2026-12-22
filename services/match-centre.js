@@ -9,6 +9,7 @@ import {
 } from './dev/match-centre-mock'
 import { apiRequest } from './http'
 import { readEntity } from './normalize'
+import { normalizeMatch, normalizeTeam } from './match-data'
 
 /**
  * Express API contract for the match centre
@@ -54,11 +55,204 @@ export async function getMatchCentre(matchId, { signal } = {}) {
     return { snapshot, source: DATA_SOURCES.mock }
   }
 
-  const payload = await apiRequest(matchPath(matchId, '/centre'), { signal })
+  const [matchPayload, scorecardPayload, ballsPayload, chatPayload] = await Promise.all([
+    apiRequest(matchPath(matchId, ''), { signal }),
+    apiRequest(matchPath(matchId, '/scorecard'), { signal }),
+    apiRequest(matchPath(matchId, '/balls?since=0'), { signal }),
+    apiRequest(matchPath(matchId, '/chat?limit=50'), { signal }),
+  ])
+  const rawMatch = readEntity(matchPayload, 'match', ['match'])
+  const match = normalizeMatch(rawMatch)
+  const scorecard = scorecardPayload?.scorecard ?? scorecardPayload?.data?.scorecard ?? []
+  const rawBalls = ballsPayload?.balls ?? ballsPayload?.data?.balls ?? []
+  const rawChat = chatPayload?.messages ?? chatPayload?.data?.messages ?? []
+  const currentCard =
+    [...scorecard].reverse().find((card) => card.status === 'IN_PROGRESS') ??
+    scorecard[scorecard.length - 1] ??
+    null
+  const inningsBalls = currentCard
+    ? rawBalls.filter((ball) => ball.inningsId === currentCard.inningsId).sort((a, b) => a.seq - b.seq)
+    : []
+  const recentBall = inningsBalls[inningsBalls.length - 1] ?? null
+  const commentary = buildCommentaryFeed(rawBalls, scorecard)
+  const innings = scorecard.map((card, index) => ({
+    ...card,
+    team: normalizeTeam(card.team ?? card.battingTeam, index % 2 === 0 ? 'lime' : 'ice'),
+    runs: card.runs ?? card.total ?? 0,
+    total: card.runs ?? card.total ?? 0,
+    wickets: card.wickets ?? 0,
+    overs: Number(card.overs) || 0,
+  }))
+  match.innings = innings
+
+  const currentBatters = (currentCard?.batting ?? [])
+    .filter((batter) => !batter.out)
+    .slice(-2)
+    .map((batter) => ({
+      ...batter,
+      onStrike: Boolean(recentBall && !recentBall.isWicket && batter.name === recentBall.batter),
+    }))
+  const currentBowler =
+    currentCard?.bowling?.find((bowler) => bowler.name === recentBall?.bowler) ??
+    currentCard?.bowling?.at(-1) ??
+    null
+  const runsNeeded = currentCard?.runsNeeded ?? null
+  const ballsRemaining = currentCard?.ballsRemaining ?? null
+  const target = currentCard?.target ?? null
+  const live = match.status === 'live' && currentCard
+    ? {
+        battingTeamId: currentCard.teamId,
+        bowlingTeamId: currentCard.bowlingTeam?.id ?? null,
+        chase: target === null ? null : {
+          target,
+          runsNeeded: runsNeeded ?? Math.max(0, target - currentCard.runs),
+          ballsRemaining: ballsRemaining ?? 0,
+          requiredRate: currentCard.requiredRunRate ?? 0,
+        },
+        projection: target === null
+          ? Math.round((Number(currentCard.runRate) || 0) * (Number(match.oversPerInnings) || 20))
+          : null,
+        currentRate: Number(currentCard.runRate) || 0,
+        batters: currentBatters,
+        bowler: currentBowler,
+        lastWicket: currentCard.fallOfWickets?.at(-1)
+          ? {
+              batter: currentCard.fallOfWickets.at(-1).batter,
+              dismissal: currentCard.fallOfWickets.at(-1).dismissal,
+              score: currentCard.fallOfWickets.at(-1).score,
+              over: currentCard.fallOfWickets.at(-1).over,
+            }
+          : null,
+        recentBalls: inningsBalls.slice(-6).map(toRecentBall),
+        winProbability: null,
+      }
+    : null
+  match.live = live
+
+  const snapshot = {
+    match,
+    revision: scorecardPayload?.revision ?? rawMatch.revision ?? 0,
+    updatedAt: scorecardPayload?.updatedAt ?? rawMatch.updatedAt ?? new Date().toISOString(),
+    lastSeq: rawBalls.reduce((max, ball) => Math.max(max, Number(ball.seq) || 0), 0),
+    commentary,
+    momentum: buildMomentum(inningsBalls),
+    scorecard: innings.map((card, inningsIndex) => ({ ...card, inningsIndex })),
+    prediction: null,
+    chat: rawChat.map(toChatMessage),
+    leaderboard: [],
+  }
+
   return {
-    snapshot: readEntity(payload, 'match centre', ['snapshot', 'centre']),
+    snapshot,
     source: DATA_SOURCES.api,
   }
+}
+
+function toRecentBall(ball) {
+  const label = ball.isWicket
+    ? 'W'
+    : ball.extraType === 'WIDE'
+      ? `${ball.totalRuns}Wd`
+      : ball.extraType === 'NO_BALL'
+        ? `${ball.totalRuns}Nb`
+        : String(ball.totalRuns)
+  return {
+    label,
+    runs: ball.totalRuns,
+    boundary: ball.runsOffBat === 4,
+    six: ball.runsOffBat === 6,
+    wicket: Boolean(ball.isWicket),
+  }
+}
+
+function buildCommentaryFeed(balls, scorecard) {
+  const scores = new Map()
+  for (const card of scorecard) scores.set(card.inningsId, { runs: 0, wickets: 0 })
+
+  return [...balls]
+    .sort((a, b) => a.seq - b.seq)
+    .map((ball) => {
+      const score = scores.get(ball.inningsId) ?? { runs: 0, wickets: 0 }
+      score.runs += Number(ball.totalRuns) || 0
+      if (ball.isWicket) score.wickets += 1
+      scores.set(ball.inningsId, score)
+
+      const batter = ball.batter ?? ball.batterName ?? 'the batter'
+      const bowler = ball.bowler ?? ball.bowlerName ?? 'the bowler'
+      const wicketDescription = ball.wicketDetails?.description
+      let text
+      if (ball.commentary?.aiStatus === 'COMPLETED') {
+        text = ball.commentary.text
+      } else if (wicketDescription) {
+        text = `${ball.wicketDetails.batterName ?? batter} out: ${wicketDescription}.`
+      } else if (ball.extraType) {
+        text = `${ball.extraType.replace('_', ' ').toLowerCase()}; ${ball.totalRuns} run${ball.totalRuns === 1 ? '' : 's'} recorded.`
+      } else if (ball.runsOffBat === 4) {
+        text = `Four by ${batter}.`
+      } else if (ball.runsOffBat === 6) {
+        text = `Six by ${batter}.`
+      } else if (ball.runsOffBat === 0) {
+        text = `No run to ${batter}.`
+      } else {
+        text = `${ball.runsOffBat} run${ball.runsOffBat === 1 ? '' : 's'} by ${batter}.`
+      }
+
+      return {
+        id: ball.id,
+        seq: ball.seq,
+        inningsId: ball.inningsId,
+        over: ball.overNumber + 1,
+        ball: ball.ballNumber,
+        overs: `${ball.overNumber}.${ball.ballNumber}`,
+        label: toRecentBall(ball).label,
+        runs: ball.totalRuns,
+        boundary: ball.runsOffBat === 4,
+        six: ball.runsOffBat === 6,
+        wicket: Boolean(ball.isWicket),
+        wide: ball.extraType === 'WIDE',
+        text,
+        aiGenerated: ball.commentary?.source === 'AI' && ball.commentary?.aiStatus === 'COMPLETED',
+        scoreAfter: `${score.runs}/${score.wickets}`,
+        batter,
+        bowler,
+        at: ball.deliveredAt ?? ball.createdAt,
+      }
+    })
+}
+
+function toChatMessage(message) {
+  const author = message.author ?? message.user?.name ?? 'Fan'
+  const initials = author.split(/\s+/).slice(0, 2).map((part) => part[0] ?? '').join('').toUpperCase()
+  return {
+    ...message,
+    author,
+    initials: message.initials ?? initials,
+    tone: message.tone ?? 'ice',
+    at: message.at ?? message.createdAt,
+    text: message.text ?? message.body ?? '',
+  }
+}
+
+function buildMomentum(balls) {
+  const overs = new Map()
+  for (const ball of balls) {
+    const over = Number(ball.overNumber) || 0
+    if (!overs.has(over)) overs.set(over, { runs: 0, wickets: 0 })
+    const entry = overs.get(over)
+    entry.runs += Number(ball.totalRuns) || 0
+    if (ball.isWicket) entry.wickets += 1
+  }
+  if (overs.size === 0) return []
+
+  const averageRuns = [...overs.values()].reduce((sum, over) => sum + over.runs, 0) / overs.size
+  return [...overs.entries()]
+    .sort(([left], [right]) => left - right)
+    .map(([over, entry]) => ({
+      over: over + 1,
+      runs: entry.runs,
+      wickets: entry.wickets,
+      edge: Math.max(-100, Math.min(100, Math.round((entry.runs - averageRuns) * 12 - entry.wickets * 20))),
+    }))
 }
 
 export async function sendChatMessage(matchId, text) {

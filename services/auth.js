@@ -57,8 +57,21 @@ export async function signup({ name, email, password }) {
 }
 
 export async function restoreSession() {
-  const { user } = await refreshAccessToken()
-  return user
+  let restoredToken = false
+  try {
+    await refreshAccessToken()
+    restoredToken = true
+    const user = await fetchCurrentUser()
+    if (!user) {
+      throw new ApiError('Your session could not be restored. Please sign in again.', {
+        code: 'SESSION_RESTORE_FAILED',
+      })
+    }
+    return user
+  } catch (error) {
+    if (restoredToken) clearAuthState('expired')
+    throw error
+  }
 }
 
 export async function logout() {

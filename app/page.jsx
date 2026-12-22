@@ -11,17 +11,14 @@ import { getHomeMatches } from '@/services/matches'
 export const dynamic = 'force-dynamic'
 
 export default async function HomePage() {
-  const [matchData, leaderboardData] = await Promise.all([
-    getHomeMatches(),
-    getLeaderboard({ limit: 5 }),
-  ])
+  const matchData = await getHomeMatches()
+  const featuredMatch = matchData.live[0] || matchData.upcoming[0] || matchData.completed[0]
+  const leaderboardData = await getLeaderboard({ matchId: featuredMatch?.id, limit: 5 })
 
   const source =
     matchData.source === DATA_SOURCES.mock || leaderboardData.source === DATA_SOURCES.mock
       ? DATA_SOURCES.mock
       : DATA_SOURCES.api
-
-  const featuredMatch = matchData.live[0] || matchData.upcoming[0] || matchData.completed[0]
 
   return (
     <div className="shell pb-20 pt-6 sm:pt-9">

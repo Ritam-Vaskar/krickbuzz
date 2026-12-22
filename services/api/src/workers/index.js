@@ -5,6 +5,7 @@ import { connectRedis, disconnectRedis, redis } from '../lib/redis.js'
 import { createShutdownManager } from '../lib/shutdown.js'
 import { createMatchEventRelay } from './matchEventRelay.js'
 import { createAiWorker } from './aiWorker.js'
+import { createPushWorker } from './pushWorker.js'
 
 const consumerName = `${os.hostname()}-${process.pid}`
 
@@ -16,6 +17,7 @@ async function main() {
     streamPrefix: env.events.streamPrefix,
   })
   const aiWorker = createAiWorker({ redisClient: redis })
+  const pushWorker = createPushWorker({ redisClient: redis })
 
   const shutdown = createShutdownManager({
     logger,
@@ -23,6 +25,7 @@ async function main() {
     handlers: [
       { name: 'worker match-event relay', run: () => relay.stop() },
       { name: 'worker ai queue', run: () => aiWorker.stop() },
+      { name: 'worker push queue', run: () => pushWorker.stop() },
       { name: 'redis', run: () => disconnectRedis() },
     ],
   })
@@ -40,6 +43,7 @@ async function main() {
   await connectRedis()
   relay.start()
   aiWorker.start()
+  pushWorker.start()
   logger.info('krikbuzz worker started', {
     worker: 'match-event-relay',
     consumer: consumerName,

@@ -2,7 +2,7 @@
 
 import { useState } from 'react'
 import Link from 'next/link'
-import { useRouter } from 'next/navigation'
+import { useRouter, useSearchParams } from 'next/navigation'
 import {
   AlertCircle,
   ArrowRight,
@@ -23,6 +23,7 @@ const EMAIL_PATTERN = /^[^\s@]+@[^\s@]+\.[^\s@]+$/
 
 export default function LoginForm() {
   const router = useRouter()
+  const searchParams = useSearchParams()
   const { login } = useAuth()
   const previewMode = isDevelopmentMockEnabled()
 
@@ -76,7 +77,12 @@ export default function LoginForm() {
 
     try {
       await login({ email: values.email.trim(), password: values.password })
-      router.push('/profile')
+      const next = searchParams.get('next')
+      router.push(
+        next?.startsWith('/') && !next.startsWith('//') && !next.includes('\\')
+          ? next
+          : '/profile',
+      )
       router.refresh()
     } catch (error) {
       setFormError(error?.message || 'Unable to sign in right now. Please try again.')
@@ -88,6 +94,14 @@ export default function LoginForm() {
   return (
     <div>
       <form onSubmit={handleSubmit} noValidate className="flex flex-col gap-5">
+        {searchParams.get('reason') === 'session-expired' ? (
+          <div
+            role="status"
+            className="rounded-2xl border border-primary/25 bg-primary/[0.06] px-4 py-3.5 text-sm leading-5 text-muted-foreground"
+          >
+            Your session expired. Sign in again to continue.
+          </div>
+        ) : null}
         {previewMode ? (
           <div className="flex items-start gap-3 rounded-2xl border border-border bg-background/50 px-4 py-3.5">
             <FlaskConical size={16} aria-hidden="true" className="mt-0.5 shrink-0 text-wicket" />

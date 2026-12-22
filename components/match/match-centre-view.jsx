@@ -31,7 +31,7 @@ function defaultTabFor(status) {
 
 export default function MatchCentreView({ initialSnapshot, source }) {
   const matchId = initialSnapshot.match.id
-  const { snapshot, connection, lastUpdatedAt, retry, updateSnapshot } = useMatchFeed({
+  const { snapshot, connection, lastUpdatedAt, isCachedSnapshot, retry, updateSnapshot } = useMatchFeed({
     matchId,
     initialSnapshot,
   })
@@ -68,13 +68,18 @@ export default function MatchCentreView({ initialSnapshot, source }) {
         source={source}
         connection={connection}
         lastUpdatedAt={lastUpdatedAt}
+        isCachedSnapshot={isCachedSnapshot}
         onRetry={retry}
       />
 
       {match.status === 'upcoming' ? (
         <MatchPreview match={match} />
       ) : (
-        <LiveScoreboard match={match} momentum={snapshot.momentum || []} />
+        <LiveScoreboard
+          match={match}
+          momentum={snapshot.momentum || []}
+          isCurrent={connection === 'live' && !isCachedSnapshot}
+        />
       )}
 
       <MatchTabs tabs={TAB_DEFINITIONS} value={tab} onChange={setTab}>

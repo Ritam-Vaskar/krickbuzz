@@ -120,6 +120,14 @@ const envSchema = z
     LLM_MAX_OUTPUT_TOKENS: z.coerce.number().int().min(64).max(2000).default(300),
     AI_PROMPT_VERSION: z.string().trim().min(1).max(40).default('1'),
 
+    VAPID_PUBLIC_KEY: optionalString(z.string().trim().min(1).max(256)),
+    VAPID_PRIVATE_KEY: optionalString(z.string().trim().min(1).max(256)),
+    VAPID_SUBJECT: z
+      .string()
+      .trim()
+      .regex(/^(https:\/\/|mailto:).+$/, 'must be an https URL or mailto address')
+      .default('mailto:admin@example.com'),
+
     WS_PATH: z
       .string()
       .trim()
@@ -156,6 +164,24 @@ const envSchema = z
         code: 'custom',
         path: ['JWT_ACCESS_SECRET'],
         message: 'is required (or set the legacy JWT_SECRET). Generate with: openssl rand -base64 48',
+      })
+    }
+
+    if (Boolean(value.VAPID_PUBLIC_KEY) !== Boolean(value.VAPID_PRIVATE_KEY)) {
+      ctx.addIssue({
+        code: 'custom',
+        path: ['VAPID_PUBLIC_KEY'],
+        message: 'VAPID_PUBLIC_KEY and VAPID_PRIVATE_KEY must be configured together.',
+      })
+    }
+    if (
+      value.VAPID_PUBLIC_KEY &&
+      value.VAPID_SUBJECT === 'mailto:admin@example.com'
+    ) {
+      ctx.addIssue({
+        code: 'custom',
+        path: ['VAPID_SUBJECT'],
+        message: 'must be set to a real operator contact when VAPID keys are configured.',
       })
     }
 
@@ -348,6 +374,11 @@ function toConfig(parsed) {
       timeoutMs: parsed.LLM_TIMEOUT_MS,
       maxOutputTokens: parsed.LLM_MAX_OUTPUT_TOKENS,
       promptVersion: parsed.AI_PROMPT_VERSION,
+    }),
+    push: Object.freeze({
+      publicKey: parsed.VAPID_PUBLIC_KEY ?? null,
+      privateKey: parsed.VAPID_PRIVATE_KEY ?? null,
+      subject: parsed.VAPID_SUBJECT,
     }),
     ws: Object.freeze({
       path: parsed.WS_PATH,

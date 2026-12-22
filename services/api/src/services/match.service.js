@@ -50,6 +50,20 @@ const BALL_SELECT = {
   wicket: { select: WICKET_SELECT },
 }
 
+const BALL_WITH_COMMENTARY_SELECT = {
+  ...BALL_SELECT,
+  commentary: {
+    select: {
+      text: true,
+      source: true,
+      aiStatus: true,
+      aiModel: true,
+      generatedAt: true,
+    },
+    take: 1,
+  },
+}
+
 function toFiniteNumber(value, fallback = 0) {
   if (value === null || value === undefined || value === '') return fallback
   const number = typeof value === 'number' ? value : Number(value)
@@ -187,6 +201,7 @@ export function serializeBall(ball) {
     isWicket: ball.isWicket,
     wicket: ball.isWicket,
     wicketDetails: serializeWicket(ball.wicket),
+    commentary: ball.commentary?.[0] ?? null,
     deliveredAt: ball.deliveredAt,
     createdAt: ball.createdAt,
   }
@@ -552,7 +567,7 @@ export async function getMatchBalls(matchId, { since = 0, limit } = {}) {
     where: { matchId, seq: { gt: since } },
     orderBy: { seq: 'asc' },
     ...(limit ? { take: limit + 1 } : {}),
-    select: BALL_SELECT,
+    select: BALL_WITH_COMMENTARY_SELECT,
   })
 
   if (!limit) {
