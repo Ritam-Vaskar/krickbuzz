@@ -165,6 +165,18 @@ const envSchema = z
     SIMULATOR_INTERVAL_MS: z.coerce.number().int().min(100).max(3000).default(2000),
     SIMULATOR_LOCK_TTL_MS: z.coerce.number().int().min(1000).max(60000).default(10000),
     SIMULATOR_DISTRIBUTION: optionalString(z.string().trim().min(2).max(2000)),
+
+    // Optional live external cricket data provider (e.g. cricapi or custom REST).
+    CRICKET_PROVIDER: z.enum(['disabled', 'cricapi', 'custom']).default('disabled'),
+    CRICKET_PROVIDER_BASE_URL: z
+      .string()
+      .trim()
+      .url('must be a valid HTTP(S) base URL')
+      .default('https://api.cricapi.com/v1'),
+    CRICKET_PROVIDER_API_KEY: optionalString(z.string().trim().min(1).max(512)),
+    CRICKET_PROVIDER_TIMEOUT_MS: z.coerce.number().int().min(1000).max(30000).default(8000),
+    CRICKET_PROVIDER_FIXTURE_SYNC_MS: z.coerce.number().int().min(10000).max(86400000).default(300000),
+    CRICKET_PROVIDER_POLL_MS: z.coerce.number().int().min(3000).max(60000).default(5000),
   })
   .superRefine((value, ctx) => {
     const isProduction = value.NODE_ENV === 'production'
@@ -441,6 +453,14 @@ function toConfig(parsed) {
       intervalMs: parsed.SIMULATOR_INTERVAL_MS,
       lockTtlMs: parsed.SIMULATOR_LOCK_TTL_MS,
       distribution: parsed.SIMULATOR_DISTRIBUTION ?? null,
+    }),
+    cricketProvider: Object.freeze({
+      provider: parsed.CRICKET_PROVIDER,
+      baseUrl: parsed.CRICKET_PROVIDER_BASE_URL.replace(/\/+$/, ''),
+      apiKey: parsed.CRICKET_PROVIDER_API_KEY ?? null,
+      timeoutMs: parsed.CRICKET_PROVIDER_TIMEOUT_MS,
+      fixtureSyncMs: parsed.CRICKET_PROVIDER_FIXTURE_SYNC_MS,
+      pollMs: parsed.CRICKET_PROVIDER_POLL_MS,
     }),
   })
 }

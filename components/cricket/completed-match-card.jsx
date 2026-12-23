@@ -13,7 +13,7 @@ export default function CompletedMatchCard({ match }) {
     >
       <div className="flex items-center justify-between gap-3">
         <span className="font-mono text-[10px] uppercase tracking-[0.14em] text-muted-foreground">
-          {formatMatchDay(match.startAt)} · {match.stage}
+          {formatMatchDay(match.startAt)}{match.stage ? ` · ${match.stage}` : ''}
         </span>
         <StatusPill status="completed" />
       </div>

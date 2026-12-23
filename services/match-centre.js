@@ -76,11 +76,12 @@ export async function getMatchCentre(matchId, { signal } = {}) {
     }
   }
 
-  const [matchPayload, scorecardPayload, ballsPayload, chatPayload] = await Promise.all([
+  const [matchPayload, scorecardPayload, ballsPayload, chatPayload, leaderboardPayload] = await Promise.all([
     apiRequest(matchPath(matchId, ''), { signal }),
     apiRequest(matchPath(matchId, '/scorecard'), { signal }),
     apiRequest(matchPath(matchId, '/balls?since=0'), { signal }),
     apiRequest(matchPath(matchId, '/chat?limit=50'), { signal }),
+    apiRequest(matchPath(matchId, '/leaderboard'), { signal }).catch(() => ({ leaderboard: [] })),
   ])
   const rawMatch = readEntity(matchPayload, 'match', ['match'])
   const match = normalizeMatch(rawMatch)
@@ -150,6 +151,9 @@ export async function getMatchCentre(matchId, { signal } = {}) {
     : null
   match.live = live
 
+  const rawLeaderboard = leaderboardPayload?.leaderboard ?? leaderboardPayload?.data?.leaderboard ?? []
+  const prediction = buildOverPrediction(match, currentCard, inningsBalls)
+
   const snapshot = {
     match,
     revision: scorecardPayload?.revision ?? rawMatch.revision ?? 0,
@@ -158,9 +162,9 @@ export async function getMatchCentre(matchId, { signal } = {}) {
     commentary,
     momentum: buildMatchMomentum(rawBalls, innings, match.source === 'SIMULATOR'),
     scorecard: innings.map((card, inningsIndex) => ({ ...card, inningsIndex })),
-    prediction: null,
+    prediction,
     chat: rawChat.map(toChatMessage),
-    leaderboard: [],
+    leaderboard: rawLeaderboard.map(toLeaderboardEntry),
   }
 
   return {
@@ -241,6 +245,58 @@ function buildCommentaryFeed(balls, scorecard) {
     })
 }
 
+function toLeaderboardEntry(entry, index) {
+  const name = entry.name ?? 'Fan'
+  const initials = name
+    .split(/\s+/)
+    .slice(0, 2)
+    .map((part) => part[0] ?? '')
+    .join('')
+    .toUpperCase()
+  return {
+    id: entry.userId ?? entry.id ?? `${name}-${index}`,
+    rank: entry.rank ?? index + 1,
+    name,
+    initials: entry.initials ?? (initials || 'FN'),
+    points: Number(entry.points) || 0,
+    matchPoints: Number(entry.points) || 0,
+  }
+}
+
+function buildOverPrediction(match, currentCard, inningsBalls) {
+  if (match.status !== 'live' || !currentCard || currentCard.status === 'COMPLETED') {
+    return null
+  }
+  const inningsNumber = Number(currentCard.inningsNumber) || 1
+  const legalBalls = Math.max(0, Number(currentCard.legalBalls) || 0)
+  const currentOver = Math.floor(legalBalls / 6)
+  const currentOverStarted =
+    legalBalls % 6 > 0 || inningsBalls.some((ball) => Number(ball.overNumber) === currentOver)
+  const targetOver = currentOverStarted ? currentOver + 1 : currentOver
+  const maxOvers = Number(match.oversPerInnings) || 20
+  const isOpen = targetOver < maxOvers
+
+  return {
+    id: `${match.id}:${inningsNumber}:${targetOver}`,
+    mode: 'over_runs',
+    innings: inningsNumber,
+    over: targetOver,
+    question: isOpen
+      ? `Predict runs in Over ${targetOver + 1} (Innings ${inningsNumber})`
+      : `All ${maxOvers} overs started for Innings ${inningsNumber}`,
+    scoringRule: 'Exact bucket +10 pts · Adjacent bucket +3 pts · Locks when the over begins',
+    status: isOpen ? 'open' : 'locked',
+    options: [
+      { id: '0-5', label: '0–5 runs', hint: 'Tight over · +10 exact / +3 adjacent' },
+      { id: '6-10', label: '6–10 runs', hint: 'Steady scoring · +10 exact / +3 adjacent' },
+      { id: '11+', label: '11+ runs', hint: 'Big over · +10 exact / +3 adjacent' },
+    ],
+    totalVotes: 0,
+    userVote: null,
+    resultOptionId: null,
+  }
+}
+
 function toChatMessage(message) {
   const author = message.author ?? message.user?.name ?? 'Fan'
   const initials = author.split(/\s+/).slice(0, 2).map((part) => part[0] ?? '').join('').toUpperCase()
@@ -280,7 +336,7 @@ export async function sendChatMessage(matchId, text) {
   return { message: readEntity(payload, 'chat message', ['message']) }
 }
 
-export async function submitPrediction(matchId, optionId) {
+export async function submitPrediction(matchId, optionId, context = {}) {
   if (!optionId) {
     throw new ApiError('Pick an option before locking it in.', { status: 400, code: 'VALIDATION_ERROR' })
   }
@@ -289,12 +345,21 @@ export async function submitPrediction(matchId, optionId) {
     return mockSubmitPrediction(matchId, optionId)
   }
 
+  const innings = Number.isInteger(context.innings) ? context.innings : 1
+  const over = Number.isInteger(context.over) ? context.over : 0
   const payload = await apiRequest(matchPath(matchId, '/predictions'), {
     method: 'POST',
-    body: { optionId },
+    body: { innings, over, bucket: optionId },
   })
 
-  return { prediction: readEntity(payload, 'prediction', ['prediction']) }
+  const created = readEntity(payload, 'prediction', ['prediction'])
+  return {
+    prediction: {
+      ...created,
+      userVote: created?.bucket ?? optionId,
+      status: 'locked',
+    },
+  }
 }
 
 export async function askMatch(matchId, question) {

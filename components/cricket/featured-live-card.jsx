@@ -32,7 +32,7 @@ export default function FeaturedLiveCard({ match }) {
           <div className="flex flex-wrap items-center gap-2.5">
             <StatusPill status="live" />
             <span className="font-mono text-[10px] uppercase tracking-[0.16em] text-muted-foreground">
-              {currentInnings?.label} · {match.stage}
+              {currentInnings?.label}{match.stage ? ` · ${match.stage}` : ''}
             </span>
           </div>
           <span className="inline-flex items-center gap-1.5 text-xs text-muted-foreground">

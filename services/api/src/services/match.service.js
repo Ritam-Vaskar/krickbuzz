@@ -514,9 +514,24 @@ export async function listMatches({ status } = {}) {
       awayTeam: { select: TEAM_SELECT },
       tossWinnerTeam: { select: TEAM_SELECT },
       winnerTeam: { select: TEAM_SELECT },
+      innings: {
+        orderBy: { inningsNumber: 'asc' },
+        include: {
+          battingTeam: { select: TEAM_SELECT },
+          bowlingTeam: { select: TEAM_SELECT },
+          scoreSnapshots: { orderBy: { revision: 'desc' }, take: 1 },
+        },
+      },
     },
   })
-  return { matches: matches.map(serializeMatch) }
+  return {
+    matches: matches.map((match) => ({
+      ...serializeMatch(match),
+      innings: match.innings.map((item) =>
+        buildInningsCard(item, { oversPerInnings: match.oversPerInnings }),
+      ),
+    })),
+  }
 }
 
 export async function getMatchById(matchId) {

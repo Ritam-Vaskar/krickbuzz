@@ -40,10 +40,26 @@ export default function MatchCentreView({ initialSnapshot, source }) {
 
   const handleVote = useCallback(
     async (optionId) => {
-      const { prediction } = await submitPrediction(matchId, optionId)
-      updateSnapshot((previous) => ({ ...previous, prediction }))
+      const activePrediction = snapshot.prediction
+      const { prediction } = await submitPrediction(matchId, optionId, {
+        innings: activePrediction?.innings,
+        over: activePrediction?.over,
+      })
+      updateSnapshot((previous) => {
+        if (!previous.prediction?.options?.length) {
+          return { ...previous, prediction }
+        }
+        return {
+          ...previous,
+          prediction: {
+            ...previous.prediction,
+            userVote: prediction?.userVote ?? optionId,
+            status: 'locked',
+          },
+        }
+      })
     },
-    [matchId, updateSnapshot],
+    [matchId, snapshot.prediction, updateSnapshot],
   )
 
   const handleSendChat = useCallback(

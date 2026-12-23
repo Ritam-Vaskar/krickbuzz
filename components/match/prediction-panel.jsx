@@ -97,11 +97,13 @@ export default function PredictionPanel({ prediction, match, onVote, className }
           </p>
         ) : userVote ? (
           <p className="mt-2 text-xs leading-5 text-muted-foreground">
-            Your pick is locked in — the fan split updates live until the result lands.
+            {prediction.scoringRule
+              ? `Your pick is locked in — ${prediction.scoringRule}.`
+              : 'Your pick is locked in — the fan split updates live until the result lands.'}
           </p>
         ) : (
           <p className="mt-2 text-xs leading-5 text-muted-foreground">
-            One pick per fan. Tap a side to lock it in.
+            {prediction.scoringRule || 'One pick per fan. Tap a side to lock it in.'}
           </p>
         )}
 
@@ -149,10 +151,10 @@ export default function PredictionPanel({ prediction, match, onVote, className }
                       </span>
                       <span className="mt-0.5 block text-[11px] text-subtle-foreground">
                         {showResults
-                          ? `${votes.toLocaleString('en-IN')} ${votes === 1 ? 'vote' : 'votes'}`
+                          ? option.hint || `${votes.toLocaleString('en-IN')} ${votes === 1 ? 'vote' : 'votes'}`
                           : chosen
                             ? 'Your pick'
-                            : 'Back this side'}
+                            : option.hint || 'Back this side'}
                       </span>
                     </span>
                   </span>

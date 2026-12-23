@@ -34,13 +34,18 @@ export function normalizeMatch(match) {
       ? { winnerTeamId: match.winnerTeamId ?? null, text: match.resultSummary ?? null }
       : null),
     innings: Array.isArray(match.innings)
-      ? match.innings.map((innings) => ({
-          ...innings,
-          team: normalizeTeam(innings.team ?? innings.battingTeam, 'lime'),
-          runs: innings.runs ?? innings.total ?? 0,
-          wickets: innings.wickets ?? 0,
-          overs: innings.overs ?? 0,
-        }))
+      ? match.innings.map((innings, index) => {
+          const rawTeam = innings.team ?? innings.battingTeam
+          const isAway = rawTeam?.id && match.awayTeam?.id && rawTeam.id === match.awayTeam.id
+          const tone = isAway || index % 2 === 1 ? 'ice' : 'lime'
+          return {
+            ...innings,
+            team: normalizeTeam(rawTeam, tone),
+            runs: innings.runs ?? innings.total ?? 0,
+            wickets: innings.wickets ?? 0,
+            overs: innings.overs ?? 0,
+          }
+        })
       : [],
   }
 }

@@ -1,5 +1,6 @@
 import { prisma } from '../lib/prisma.js'
 import { publicUserSelect } from '../repositories/user.repository.js'
+import { externalSyncService } from '../services/external-sync.service.js'
 
 export async function getOverview(req, res) {
   const [activeUsers, activeSessions, liveMatches] = await Promise.all([
@@ -31,4 +32,14 @@ export async function controlSimulator(req, res) {
     operatorId: req.auth.userId,
     acceptedAt: new Date().toISOString(),
   })
+}
+
+export async function syncExternalFixtures(_req, res) {
+  const result = await externalSyncService.syncFixtures()
+  res.status(200).json(result)
+}
+
+export async function pollExternalLiveMatches(_req, res) {
+  const result = await externalSyncService.pollLiveMatches()
+  res.status(200).json(result)
 }

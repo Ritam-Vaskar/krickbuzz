@@ -4,7 +4,13 @@ import { authenticate } from '../middleware/authenticate.js'
 import { requireAdmin } from '../middleware/authorize.js'
 import { validate } from '../middleware/validate.js'
 import { asyncHandler } from '../utils/asyncHandler.js'
-import { controlSimulator, getOverview, listUsers } from '../controllers/admin.controller.js'
+import {
+  controlSimulator,
+  getOverview,
+  listUsers,
+  pollExternalLiveMatches,
+  syncExternalFixtures,
+} from '../controllers/admin.controller.js'
 
 const simulatorActionSchema = z
   .object({
@@ -23,3 +29,5 @@ adminRouter.post(
   validate({ body: simulatorActionSchema }),
   asyncHandler(controlSimulator),
 )
+adminRouter.post('/provider/sync', asyncHandler(syncExternalFixtures))
+adminRouter.post('/provider/poll', asyncHandler(pollExternalLiveMatches))
