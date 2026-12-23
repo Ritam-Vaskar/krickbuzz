@@ -214,9 +214,9 @@ before(async () => {
 
 beforeEach(async () => {
   await server.reset()
-  await prisma.outboxEvent.deleteMany({ where: { aggregateId: { startsWith: 'test_match_' } } })
-  await prisma.match.deleteMany({ where: { id: { startsWith: 'test_match_' } } })
-  await prisma.team.deleteMany({ where: { id: { startsWith: 'test_team_' } } })
+  await prisma.outboxEvent.deleteMany()
+  await prisma.match.deleteMany()
+  await prisma.team.deleteMany()
 })
 
 after(async () => {

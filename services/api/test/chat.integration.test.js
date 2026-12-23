@@ -4,6 +4,7 @@ import { startTestServer, prisma, redis } from './helpers/server.js'
 import { connectWs, makeBall } from './helpers/realtime.js'
 import { createModerationService } from '../src/services/moderation.service.js'
 import { publishBallEvent } from '../src/websocket/ballEvents.js'
+import { publishChatMessage } from '../src/websocket/chatEvents.js'
 
 const PASSWORD = 'CorrectHorse42'
 const ALLOWED_ORIGIN = 'http://localhost:3000'
@@ -290,16 +291,19 @@ test('enforces five messages per ten seconds per user with shared Redis state ac
   const path = `/api/matches/${match.id}/chat`
 
   try {
-    for (let index = 0; index < 3; index += 1) {
-      const response = await fan.client.post(path, {
-        body: { text: `Message ${index + 1} from instance A` },
-      })
-      assert.equal(response.status, 201)
-    }
-    for (let index = 0; index < 2; index += 1) {
-      const response = await fanOnSecond.post(path, {
-        body: { text: `Message ${index + 4} from instance B` },
-      })
+    const allowedResponses = await Promise.all([
+      ...[0, 1, 2].map((index) =>
+        fan.client.post(path, {
+          body: { text: `Message ${index + 1} from instance A` },
+        }),
+      ),
+      ...[0, 1].map((index) =>
+        fanOnSecond.post(path, {
+          body: { text: `Message ${index + 4} from instance B` },
+        }),
+      ),
+    ])
+    for (const response of allowedResponses) {
       assert.equal(response.status, 201)
     }
 
@@ -383,6 +387,16 @@ test('broadcasts approved chat to all match clients across two instances without
     assert.equal(posted.status, 201)
     assert.equal(moderatorCalls.length, callsBeforePost + 1)
     const messageId = posted.body.message.id
+    const outbox = await prisma.outboxEvent.findFirst({
+      where: { aggregateId: match.id, type: 'chat.message.created' },
+      orderBy: { createdAt: 'desc' },
+    })
+    assert.ok(outbox)
+    await publishChatMessage(redis, {
+      matchId: match.id,
+      message: outbox.payload.message,
+      eventId: outbox.eventId,
+    })
 
     const [frameA, frameB] = await Promise.all([
       clientA.waitForType('chat.message', (message) => message.data.id === messageId, 1500),

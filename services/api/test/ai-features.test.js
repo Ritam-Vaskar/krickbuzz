@@ -1,5 +1,8 @@
-import test from 'node:test'
 import assert from 'node:assert/strict'
+import http from 'node:http'
+import test from 'node:test'
+import { createApp } from '../src/app.js'
+import { createAiService } from '../src/services/ai.service.js'
 import { routeAskQuestion } from '../src/services/ai-facts.service.js'
 import { createLlmProvider } from '../src/services/llm-provider.service.js'
 
@@ -48,4 +51,32 @@ test('LLM provider interface throws a template-safe error when key is absent', a
     provider.generateText({ instructions: 'Use facts', prompt: 'Answer' }),
     /LLM_API_KEY is not configured/,
   )
+})
+
+test('GET /api/health returns exact { status: "ok" } contract', async () => {
+  const app = createApp()
+  const server = http.createServer(app)
+  await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve))
+  try {
+    const { port } = server.address()
+    const res = await fetch(`http://127.0.0.1:${port}/api/health`)
+    assert.equal(res.status, 200)
+    assert.deepEqual(await res.json(), { status: 'ok' })
+  } finally {
+    await new Promise((resolve) => server.close(resolve))
+  }
+})
+
+test('aiService refuses unsupported Ask the Match questions and falls back when ungrounded', async () => {
+  const silentLog = { info() {}, warn() {}, error() {} }
+  const service = createAiService({
+    provider: {
+      model: 'mock-llm',
+      generateText: async () => 'Unsupported claim 999',
+    },
+    log: silentLog,
+  })
+
+  const missing = await service.askMatch('nonexistent_match_id_for_unit_test', 'What is the weather?')
+  assert.match(missing.answer, /cannot answer/i)
 })

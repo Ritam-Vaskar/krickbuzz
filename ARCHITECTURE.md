@@ -1,88 +1,107 @@
-# Krikbuzz Live event architecture
+# Krikbuzz Live — Architecture & Event-Driven Design
 
-## Event flow
+## 1. System Architecture Diagram
 
 ```text
-Demo simulator ─┐
-Admin scorer ────┼─> recordBall validation/scoring
-Historical replay┘          │
-                             │ one PostgreSQL transaction
-                             ├─ Ball + score snapshot + match event
-                             └─ OutboxEvent
-                                    │
-                             outbox publisher
-                                    │ keyed by matchId
-                                    v
-                                  Kafka
-                  ┌─────────────────┼────────────────────┐
-                  v                 v                    v
-              Realtime            AI                  Analytics
-                  │                 │                    │
-             Redis Pub/Sub      commentary-ready     PostgreSQL
-                  │              Kafka topic         MatchAnalytics
-          each WS instance
-            local match hub
-                  │
-          clients on /ws
-
-Ball/innings events ─> notification router ─> notification topic
-                                              │
-                                      push delivery consumer
+Next.js Frontend (App Router, JS/JSX)
+  ├── REST (in-memory JWT + HttpOnly refresh cookie + CSRF) ──> Express 5 API
+  └── Native WebSocket (/ws?matchId=<id>&since=<seq>&ticket=...) ──> ws Gateway (N instances)
+                                                                          ^
+                                                                          | Redis Pub/Sub (krikbuzz:realtime)
+Demo Simulator ─────┐                                                     |
+Admin Scorer ───────┼─> recordBall() ──> PostgreSQL TX:               Realtime Consumer
+Historical Replay ──┤   (FOR UPDATE)     ├─ Ball + Wicket             (krikbuzz-realtime-v1)
+External Provider ──┘                    ├─ ScoreSnapshot                 ^
+                                         ├─ MatchEvent                    |
+                                         └─ OutboxEvent ──> Outbox Pub ──> Apache Kafka (key: matchId)
+                                                                          ├──> AI Consumer (krikbuzz-ai-v1) ──> Commentary
+                                                                          ├──> Analytics Consumer (krikbuzz-analytics-v1) ──> MatchAnalytics
+                                                                          └──> Notification Router + Delivery ──> Web Push
 ```
 
-PostgreSQL is authoritative for scoring, snapshots, analytics facts, and REST/WebSocket replay. Redis Pub/Sub is only the low-latency fan-out between Kafka consumers and WebSocket instances; it is not used as a durable event store. The existing `/ws?matchId=<id>&since=<seq>` contract and PostgreSQL replay path are unchanged.
+---
 
-Every scoring producer must call `recordBall`. It validates the delivery and assigns the next sequence while holding the match row lock. The ball, score snapshot, match event, and Kafka outbox entry are committed together. Publishing to Kafka is asynchronous and is never part of the scoring request transaction. `historicalReplayService.replayDeliveries` is the ordered replay adapter; it calls the same scoring service and only writes to a live, writable match.
+## 2. Data Flow for Every Ball
 
-## Topics and partitioning
+1. **Producer validation**: Every producer (demo simulator, admin `POST /api/matches/:id/balls`, historical replay `POST /api/matches/:id/replay`, external provider poller) calls `recordBall()` in [scoring.service.js](file:///c:/Users/KIIT0001/Downloads/krikbuzz-live-frontend-foundation/services/api/src/services/scoring.service.js).
+2. **Authoritative PostgreSQL transaction**:
+   - Locks the `matches` row (`SELECT ... FOR UPDATE`).
+   - Checks `eventId` idempotency.
+   - Assigns strictly increasing `seq = lastBallSeq + 1`.
+   - Inserts `Ball` (and optional `Wicket`), updates `Innings` and `Match` totals, locks over predictions on the first delivery of an over, scores completed overs on the 6th legal ball, creates `ScoreSnapshot`, `MatchEvent`, and `OutboxEvent` (`topic: krikbuzz.match.ball.v1`).
+3. **Outbox publisher** ([outbox.service.js](file:///c:/Users/KIIT0001/Downloads/krikbuzz-live-frontend-foundation/services/api/src/services/outbox.service.js)):
+   - Claims eligible `OutboxEvent` rows using `FOR UPDATE SKIP LOCKED` while blocking later `aggregate_sequence` rows for the same `matchId`.
+   - Publishes to Kafka keyed by `matchId` with `acks=-1` and marks `PUBLISHED` only after broker acknowledgment.
+   - Retries transient failures with exponential backoff; routes exhausted events to `krikbuzz.dead-letter.v1` before marking `DEAD`.
 
-| Topic | Purpose | Default partitions |
-| --- | --- | ---: |
-| `krikbuzz.match.ball.v1` | Validated ball and wicket events | 12 |
-| `krikbuzz.match.innings-ended.v1` | Innings completion | 6 |
-| `krikbuzz.chat.message.v1` | Approved, persisted chat messages | 6 |
-| `krikbuzz.notification.v1` | Notification requests and match notifications | 6 |
-| `krikbuzz.match.commentary-ready.v1` | AI commentary and innings summaries | 6 |
-| `krikbuzz.dead-letter.v1` | Permanently failed outbox or consumer events | 3 |
+---
 
-Ball, chat, notification, and commentary messages use the match ID as the Kafka key. The ball topic's key is essential: all deliveries for one match map to the same partition and retain their sequence order. The default partition count is configurable at topic creation. Do not increase an existing keyed topic's partition count casually; Kafka may map a key to a different partition after expansion. Review ordering and replay implications before changing it.
+## 3. WebSocket Reconnect & Replay Algorithm
 
-The local Compose broker is single-node development infrastructure with replication factor 1, not a production durability profile. Production should use a replicated Kafka cluster, suitable replication/minimum-ISR settings, authentication, TLS, and broker monitoring.
+Implemented in [gateway.js](file:///c:/Users/KIIT0001/Downloads/krikbuzz-live-frontend-foundation/services/api/src/websocket/gateway.js) and [connection.js](file:///c:/Users/KIIT0001/Downloads/krikbuzz-live-frontend-foundation/services/api/src/websocket/connection.js):
 
-## Consumer groups
+1. **Single-use ticket auth**: Client calls `POST /api/auth/ws-ticket` (Bearer JWT) to get a 45s opaque ticket stored in Redis (`ws:ticket:<sha256>`). On upgrade to `/ws?matchId=<id>&since=<seq>&ticket=<ticket>`, the gateway atomically consumes the ticket in Redis (`GETDEL` / Lua).
+2. **Subscribe before replay**: Socket joins room `match:<matchId>` (already subscribed to Redis Pub/Sub `krikbuzz:realtime`) in `CATCHING_UP` state. Any live events arriving during replay are buffered in memory.
+3. **PostgreSQL catch-up**: Gateway queries `Ball` rows where `matchId = <id>` and `seq > since` in ascending `seq` order (`WS_REPLAY_PAGE_SIZE=500`).
+4. **Flush & deduplicate**: Sends replayed balls ascending, then flushes buffered live events ascending while dropping any `seq <= lastSentSeq` (duplicate protection across the replay-to-live boundary).
+5. **Live transition**: Emits `replay.complete` and switches the connection to `LIVE` delivery.
 
-Each consumer has an independent group so work can proceed concurrently without stealing messages from another concern:
+---
 
-| Group | Subscribed topics | Responsibility |
+## 4. Redis Pub/Sub & Two-Instance Deployment
+
+- **Redis Pub/Sub role**: Low-latency transport (`krikbuzz:realtime`) between the Kafka `realtimeConsumer` and every API/WebSocket instance. Redis is **not** permanent history; PostgreSQL handles all `since` catch-up.
+- **Two-instance deployment**:
+  - Instance A and Instance B each run `createRealtimeBridge()` subscribed to `krikbuzz:realtime`.
+  - When a ball or approved chat message arrives from Kafka → `realtimeConsumer` → Redis `PUBLISH`, both Instance A and Instance B receive it and fan it out to their local `ws` clients in `match:<matchId>`.
+  - Shared Redis state also coordinates chat rate limits (`rl:chat:user:<userId>`), WebSocket tickets (`ws:ticket:*`), and simulator distributed lease locks.
+
+---
+
+## 5. Database Model
+
+PostgreSQL 16 + Prisma (`6.19.3`) models:
+- **Identity**: `User`, `AuthSession` (hashed rotating refresh tokens + `familyId` reuse detection).
+- **Cricket**: `Team`, `Match` (with `CHECK` constraints isolating `HISTORICAL` from `LIVE`), `Innings`, `Ball` (`@@unique([matchId, seq])`, `eventId` unique), `Wicket`, `ScoreSnapshot`.
+- **Engagement**: `Prediction`, `OverScore`, `ChatMessage`, `Commentary`, `PushSubscription`, `NotificationPreference`.
+- **Events & Analytics**: `MatchEvent`, `OutboxEvent`, `ProcessedKafkaEvent`, `MatchAnalytics`.
+
+See [DATABASE.md](file:///c:/Users/KIIT0001/Downloads/krikbuzz-live-frontend-foundation/DATABASE.md) for full details.
+
+---
+
+## 6. Kafka Topics & Consumer Groups
+
+| Topic | Partitions | Purpose |
+| --- | ---: | --- |
+| `krikbuzz.match.ball.v1` | 12 | Validated ball & wicket events (keyed by `matchId`) |
+| `krikbuzz.match.innings-ended.v1` | 6 | Innings completion |
+| `krikbuzz.chat.message.v1` | 6 | Approved fan chat messages |
+| `krikbuzz.notification.v1` | 6 | Notification requests & match milestones |
+| `krikbuzz.match.commentary-ready.v1` | 6 | Async AI commentary & innings summaries |
+| `krikbuzz.dead-letter.v1` | 3 | Permanently failed outbox or consumer events |
+
+| Consumer Group | Topics | Responsibility |
 | --- | --- | --- |
-| `krikbuzz-realtime-v1` | ball, chat, commentary-ready | Publish normalized WebSocket events to Redis Pub/Sub |
-| `krikbuzz-ai-v1` | ball, innings-ended | Generate and persist ball commentary and three-highlight summaries |
-| `krikbuzz-analytics-v1` | ball | Recalculate persisted innings/over/player analytics |
-| `krikbuzz-notification-router-v1` | ball, innings-ended | Convert wickets and innings completion into notification requests |
-| `krikbuzz-notification-delivery-v1` | notification | Dispatch eligible push notifications |
+| `krikbuzz-realtime-v1` | ball, chat, commentary-ready | Publish normalized frames to Redis Pub/Sub |
+| `krikbuzz-ai-v1` | ball, innings-ended | Generate & persist AI commentary and innings summaries |
+| `krikbuzz-analytics-v1` | ball | Recompute persisted `MatchAnalytics` |
+| `krikbuzz-notification-router-v1` | ball, innings-ended | Route wickets & innings completion to notification topic |
+| `krikbuzz-notification-delivery-v1` | notification | Dispatch eligible Web Push notifications |
 
-The group prefix can be set with `KAFKA_GROUP_PREFIX`. Consumers track processed event IDs in PostgreSQL. AI and notification effects are persisted or dispatched independently from realtime and analytics.
+---
 
-## Delivery, retries, and recovery
+## 7. AI Worker Design
 
-1. Scoring writes the event to `outbox_events` in its scoring transaction.
-2. The outbox worker claims rows using PostgreSQL row locks and `SKIP LOCKED`. It will not claim a later event for the same aggregate while an earlier one is unpublished.
-3. The publisher sends with the aggregate ID as key and `acks=-1`, then marks the row published. A crash after Kafka accepted a send but before PostgreSQL records success can cause a duplicate; stable event IDs and consumer idempotency handle this at-least-once boundary.
-4. Failed outbox sends use bounded exponential backoff. Once retries are exhausted, the event is moved to the dead-letter topic before its outbox row is marked `DEAD`. If dead-letter publishing is unavailable, the row remains retryable and continues blocking later events for that match.
-5. Consumers retry processing with bounded exponential backoff. A successful handler is followed by an offset commit. A permanently failed event is written to the dead-letter topic before its offset is committed; if dead-letter publishing fails, the offset is not committed and Kafka will redeliver it.
-6. Restarting the worker resumes from Kafka consumer offsets and eligible outbox rows. PostgreSQL remains the source for replay, so a WebSocket reconnect can recover missed balls even when Redis was unavailable.
+- `krikbuzz-ai-v1` consumes `krikbuzz.match.ball.v1` and `krikbuzz.match.innings-ended.v1` asynchronously—never blocking `recordBall()` or `krikbuzz-realtime-v1`.
+- Uses `ProcessedKafkaEvent` (`(consumerName, eventId)`) for idempotency and retries with backoff before routing failures to `krikbuzz.dead-letter.v1`.
+- Falls back to deterministic template commentary/summaries if `LLM_API_KEY` is absent or the provider fails.
 
-The demo simulator's reset also writes an ordered `match.reset` outbox event and preserves existing outbox records. A separate monotonic match event sequence is not reset when the demo score sequence returns to zero, so delayed pre-reset events cannot be silently deleted or reordered behind the next innings' balls.
+---
 
-Consumer groups use separate processing markers. Consumers that update PostgreSQL write the marker atomically with their database effects. Realtime delivery uses an idempotency marker to suppress ordinary duplicate deliveries; as with any external Pub/Sub side effect, a process crash between publishing and recording the marker can still cause a duplicate, and clients continue to deduplicate ball frames by sequence.
+## 8. Scaling Limitations & Trade-offs
 
-## Local development
-
-From the API directory:
-
-```powershell
-docker compose up -d postgres redis kafka
-npm run worker
-```
-
-Run the API and simulator separately with their existing scripts. The API package's `.env` uses `KAFKA_BROKERS=localhost:29092` for the host-published Compose listener. Containers on the Compose network should use `kafka:9092`. Topic creation is performed by the Kafka worker after the broker becomes reachable.
+- **PostgreSQL `FOR UPDATE` per match**: Serializing writes per `matchId` guarantees strict `seq` monotonicity and atomic prediction locking, but caps write throughput for a single match to one transaction at a time (more than enough for cricket's delivery rate, while allowing different matches to scale concurrently).
+- **Operational complexity**: Running Kafka + Outbox + Worker alongside PostgreSQL and Redis adds moving parts and ~500ms outbox polling latency (`KAFKA_OUTBOX_POLL_MS=500`).
+- **Single-node local Kafka**: Compose uses 1 broker with `replicationFactor=1`; production requires multi-broker replication and `min.insync.replicas >= 2`.
+- **WebSocket backpressure**: Slow clients exceeding `WS_MAX_BUFFERED_BYTES` beyond `WS_SLOW_CLIENT_CLOSE_MS` are closed with `1013` and recover cleanly via `since` replay on reconnect.
