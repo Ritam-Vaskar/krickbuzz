@@ -57,3 +57,43 @@ Krikbuzz Live requires hosting that supports **long-lived WebSocket connections*
    - `GET https://api.yourdomain.com/api/health` → `{"status":"ok"}`
    - `GET https://api.yourdomain.com/api/health/ready` → `{"ready":true,"status":"ok","checks":{"database":"up","redis":"up"}}`
    - Open the frontend in an **incognito browser** and verify login, live `/ws` updates, chat, predictions, and Ask the Match.
+
+---
+
+## 4. AWS Deployment
+
+Krikbuzz Live is fully Dockerized for AWS with [services/api/Dockerfile](file:///c:/Users/KIIT0001/Downloads/krikbuzz-live-frontend-foundation/services/api/Dockerfile), root [Dockerfile](file:///c:/Users/KIIT0001/Downloads/krikbuzz-live-frontend-foundation/Dockerfile), and [docker-compose.aws.yml](file:///c:/Users/KIIT0001/Downloads/krikbuzz-live-frontend-foundation/docker-compose.aws.yml).
+
+### Option A: AWS EC2 + Docker Compose (Simplest)
+1. **Launch an EC2 instance**: Ubuntu 24.04 (`t3.medium` or `t3.large` recommended when running Kafka + Postgres + Redis + Node containers together). Open inbound ports `22`, `80`, and `443` in the Security Group.
+2. **Install Docker & Compose**:
+   ```sh
+   sudo apt-get update && sudo apt-get install -y docker.io docker-compose-v2
+   sudo usermod -aG docker $USER
+   ```
+3. **Configure environment** (`services/api/.env`):
+   - Set `NODE_ENV=production`, `DATABASE_URL` (RDS or local `postgres` container), `JWT_ACCESS_SECRET`, `FRONTEND_URL`, `CORS_ORIGINS`, `COOKIE_SECURE=true`, `TRUST_PROXY_HOPS=1`, and optional `LLM_API_KEY` / `CRICKET_PROVIDER_*`.
+4. **Migrate, seed, and start all containers**:
+   ```sh
+   docker compose -f docker-compose.aws.yml up -d --build
+   docker compose -f docker-compose.aws.yml exec api npm run db:deploy
+   docker compose -f docker-compose.aws.yml exec api npm run db:seed
+   ```
+5. **HTTPS + WebSockets**: Put **Nginx** or an **AWS Application Load Balancer (ALB)** in front of port `3000` (frontend) and port `4000` (`/api/*` and `/ws` with `Upgrade` / `Connection` headers enabled).
+
+### Option B: AWS ECR + ECS Fargate (Managed & Scalable)
+1. **Provision managed data services**:
+   - **Amazon RDS for PostgreSQL 16** (or keep Render PostgreSQL).
+   - **Amazon ElastiCache for Redis 7** (TLS `rediss://...`).
+   - **Amazon MSK** (Apache Kafka) with replication factor `>= 2`.
+2. **Push images to Amazon ECR**:
+   ```sh
+   aws ecr get-login-password --region <region> | docker login --username AWS --password-stdin <account>.dkr.ecr.<region>.amazonaws.com
+   docker build -t krikbuzz-api ./services/api
+   docker tag krikbuzz-api:latest <account>.dkr.ecr.<region>.amazonaws.com/krikbuzz-api:latest
+   docker push <account>.dkr.ecr.<region>.amazonaws.com/krikbuzz-api:latest
+   ```
+3. **Create ECS Fargate Services** from the same `krikbuzz-api` image (secrets injected via **AWS Secrets Manager**):
+   - `krikbuzz-api-service`: command `["npm", "start"]`, port `4000`, behind an **ALB** with health check `/api/health` and idle timeout `>= 60s` for `/ws`.
+   - `krikbuzz-worker-service`: command `["npm", "run", "worker"]` (Kafka outbox + 5 consumers).
+   - `krikbuzz-simulator-service`: command `["npm", "run", "worker:simulator"]` (desired count `1`; Redis lease lock prevents duplicates).
