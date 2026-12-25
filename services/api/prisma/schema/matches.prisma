@@ -1,0 +1,126 @@
+// ---------------------------------------------------------------------------
+// Cricket catalog & matches
+// ---------------------------------------------------------------------------
+
+model Team {
+  id        String   @id @default(cuid())
+  name      String   @unique @db.VarChar(100)
+  shortName String   @map("short_name") @db.VarChar(40)
+  code      String   @unique @db.VarChar(10)
+  logoUrl   String?  @map("logo_url") @db.VarChar(512)
+  homeVenue String?  @map("home_venue") @db.VarChar(160)
+  createdAt DateTime @default(now()) @map("created_at")
+  updatedAt DateTime @updatedAt @map("updated_at")
+
+  homeMatches    Match[]   @relation("HomeTeam")
+  awayMatches    Match[]   @relation("AwayTeam")
+  tossWonMatches Match[]   @relation("TossWinnerTeam")
+  wonMatches     Match[]   @relation("WinnerTeam")
+  battingInnings Innings[] @relation("BattingTeam")
+  bowlingInnings Innings[] @relation("BowlingTeam")
+
+  @@index([name])
+  @@map("teams")
+}
+
+// `source` + `status` keep live simulator records distinct from historical
+// archives: status HISTORICAL requires source HISTORICAL, and source HISTORICAL
+// can never be LIVE (enforced by CHECK constraints in the migration).
+model Match {
+  id                   String        @id @default(cuid())
+  slug                 String?       @unique @db.VarChar(120)
+  externalId           String?       @map("external_id") @db.VarChar(120)
+  title                String        @db.VarChar(160)
+  league               String?       @db.VarChar(120)
+  stage                String?       @db.VarChar(80)
+  format               MatchFormat   @default(T20)
+  status               MatchStatus   @default(SCHEDULED)
+  source               EventSource   @default(SIMULATOR)
+  venue                String?       @db.VarChar(160)
+  startAt              DateTime      @map("start_at")
+  endedAt              DateTime?     @map("ended_at")
+  oversPerInnings      Int           @default(20) @map("overs_per_innings")
+  homeTeamId           String        @map("home_team_id")
+  awayTeamId           String        @map("away_team_id")
+  tossWinnerTeamId     String?       @map("toss_winner_team_id")
+  tossDecision         TossDecision? @map("toss_decision")
+  tossText             String?       @map("toss_text") @db.VarChar(240)
+  currentInningsNumber Int?          @map("current_innings_number")
+  winnerTeamId         String?       @map("winner_team_id")
+  resultSummary        String?       @map("result_summary") @db.VarChar(240)
+  revision             Int           @default(0)
+  lastBallSeq          Int           @default(0) @map("last_ball_seq")
+  lastEventSeq         Int           @default(0) @map("last_event_seq")
+  createdAt            DateTime      @default(now()) @map("created_at")
+  updatedAt            DateTime      @updatedAt @map("updated_at")
+
+  homeTeam       Team  @relation("HomeTeam", fields: [homeTeamId], references: [id], onDelete: Restrict)
+  awayTeam       Team  @relation("AwayTeam", fields: [awayTeamId], references: [id], onDelete: Restrict)
+  tossWinnerTeam Team? @relation("TossWinnerTeam", fields: [tossWinnerTeamId], references: [id], onDelete: SetNull)
+  winnerTeam     Team? @relation("WinnerTeam", fields: [winnerTeamId], references: [id], onDelete: SetNull)
+
+  innings          Innings[]
+  balls            Ball[]
+  wicketFalls      Wicket[]
+  scoreSnapshots   ScoreSnapshot[]
+  commentary       Commentary[]
+  inningsSummaries InningsSummary[]
+  predictions      Prediction[]
+  overScores       OverScore[]
+  chatMessages     ChatMessage[]
+  notifications    Notification[]
+  matchEvents      MatchEvent[]
+  analytics        MatchAnalytics?
+
+  @@unique([source, externalId])
+  @@index([status, startAt])
+  @@index([startAt])
+  @@index([homeTeamId])
+  @@index([awayTeamId])
+  @@map("matches")
+}
+
+model Innings {
+  id            String        @id @default(cuid())
+  matchId       String        @map("match_id")
+  battingTeamId String        @map("batting_team_id")
+  bowlingTeamId String        @map("bowling_team_id")
+  inningsNumber Int           @map("innings_number")
+  label         String?       @db.VarChar(40)
+  status        InningsStatus @default(IN_PROGRESS)
+  runs          Int           @default(0)
+  wickets       Int           @default(0)
+  legalBalls    Int           @default(0) @map("legal_balls")
+  extrasTotal   Int           @default(0) @map("extras_total")
+  extrasByes    Int           @default(0) @map("extras_byes")
+  extrasLegByes Int           @default(0) @map("extras_leg_byes")
+  extrasWides   Int           @default(0) @map("extras_wides")
+  extrasNoBalls Int           @default(0) @map("extras_no_balls")
+  extrasPenalty Int           @default(0) @map("extras_penalty")
+  target        Int?
+  revision      Int           @default(0)
+  lastBallSeq   Int           @default(0) @map("last_ball_seq")
+  startedAt     DateTime?     @map("started_at")
+  completedAt   DateTime?     @map("completed_at")
+  createdAt     DateTime      @default(now()) @map("created_at")
+  updatedAt     DateTime      @updatedAt @map("updated_at")
+
+  match       Match @relation(fields: [matchId], references: [id], onDelete: Cascade)
+  battingTeam Team  @relation("BattingTeam", fields: [battingTeamId], references: [id], onDelete: Restrict)
+  bowlingTeam Team  @relation("BowlingTeam", fields: [bowlingTeamId], references: [id], onDelete: Restrict)
+
+  balls          Ball[]
+  wicketFalls    Wicket[]
+  scoreSnapshots ScoreSnapshot[]
+  commentary     Commentary[]
+  inningsSummary InningsSummary?
+  predictions    Prediction[]
+  overScores     OverScore[]
+  matchEvents    MatchEvent[]
+
+  @@unique([matchId, inningsNumber])
+  @@index([matchId])
+  @@index([battingTeamId])
+  @@index([bowlingTeamId])
+  @@map("innings")
+}

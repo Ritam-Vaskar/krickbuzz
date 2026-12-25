@@ -1,0 +1,148 @@
+// Krikbuzz Live API — Prisma base configuration & shared enums (PostgreSQL)
+// JavaScript-only backend: the prisma-client-js generator emits plain JS.
+//
+// Conventions:
+// - camelCase fields mapped to snake_case columns/tables.
+// - `Ball.overNumber` is 0-based (over 0 is the first over, matching 0.1 notation).
+// - `Ball.seq` and `MatchEvent.seq` are each a per-match, strictly increasing stream.
+// - Refresh tokens are only ever stored as SHA-256 hex digests in AuthSession.
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+// ---------------------------------------------------------------------------
+// Enums
+// ---------------------------------------------------------------------------
+
+enum Role {
+  FAN
+  ADMIN
+}
+
+enum AccountStatus {
+  ACTIVE
+  SUSPENDED
+  DISABLED
+}
+
+enum MatchStatus {
+  SCHEDULED
+  LIVE
+  COMPLETED
+  HISTORICAL
+  REPLAY
+}
+
+enum EventSource {
+  SIMULATOR
+  SCORER
+  EXTERNAL_PROVIDER
+  HISTORICAL
+}
+
+enum MatchFormat {
+  T20
+  ODI
+  TEST
+  T10
+  THE_HUNDRED
+  CUSTOM
+}
+
+enum TossDecision {
+  BAT
+  BOWL
+}
+
+enum InningsStatus {
+  IN_PROGRESS
+  COMPLETED
+}
+
+enum ExtraType {
+  WIDE
+  NO_BALL
+  BYE
+  LEG_BYE
+  PENALTY
+}
+
+enum WicketType {
+  BOWLED
+  CAUGHT
+  LBW
+  RUN_OUT
+  STUMPED
+  HIT_WICKET
+  CAUGHT_AND_BOWLED
+  RETIRED_HURT
+  OBSTRUCTING_THE_FIELD
+  TIMED_OUT
+  OTHER
+}
+
+enum PredictionStatus {
+  OPEN
+  LOCKED
+  WON
+  LOST
+  VOID
+}
+
+enum ModerationStatus {
+  PENDING
+  APPROVED
+  FLAGGED
+  REJECTED
+}
+
+enum CommentarySource {
+  HUMAN
+  AI
+  EXTERNAL_PROVIDER
+  SIMULATOR
+}
+
+enum AiGenerationStatus {
+  NOT_REQUESTED
+  PENDING
+  COMPLETED
+  FAILED
+}
+
+enum MatchEventType {
+  MATCH_CREATED
+  MATCH_STARTED
+  TOSS_RECORDED
+  INNINGS_STARTED
+  BALL_RECORDED
+  WICKET_RECORDED
+  SCORE_CORRECTED
+  INNINGS_COMPLETED
+  MATCH_COMPLETED
+  STATUS_CHANGED
+  COMMENTARY_PUBLISHED
+}
+
+enum OutboxStatus {
+  PENDING
+  PROCESSING
+  PUBLISHED
+  FAILED
+  DEAD
+}
+
+enum NotificationType {
+  MATCH_STARTED
+  WICKET
+  INNINGS_COMPLETED
+  MATCH_RESULT
+  PREDICTION_RESULT
+  SYSTEM
+}

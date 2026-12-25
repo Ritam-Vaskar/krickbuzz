@@ -2,8 +2,8 @@
 
 Krikbuzz Live uses **PostgreSQL 16** with **Prisma (`6.19.3`)** (`prisma-client-js` generator, JavaScript-only). PostgreSQL is the authoritative source of truth for identity, matches, ball-by-ball history, predictions, chat, AI commentary, analytics, and the Kafka transactional outbox.
 
-Schema file: [services/api/prisma/schema.prisma](file:///c:/Users/KIIT0001/Downloads/krikbuzz-live-frontend-foundation/services/api/prisma/schema.prisma)  
-Migrations: [services/api/prisma/migrations](file:///c:/Users/KIIT0001/Downloads/krikbuzz-live-frontend-foundation/services/api/prisma/migrations)
+Schema directory: [services/api/prisma/schema](file:///c:/Users/KIIT0001/Downloads/krikbuzz-live-frontend-foundation/services/api/prisma/schema) (`base.prisma`, `identity.prisma`, `matches.prisma`, `scoring.prisma`, `engagement.prisma`, `events.prisma`)  
+Migrations: [services/api/prisma/schema/migrations](file:///c:/Users/KIIT0001/Downloads/krikbuzz-live-frontend-foundation/services/api/prisma/schema/migrations)
 
 ---
 

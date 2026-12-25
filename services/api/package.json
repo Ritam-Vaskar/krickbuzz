@@ -29,6 +29,7 @@
     "test": "node test/run-tests.js"
   },
   "prisma": {
+    "schema": "prisma/schema",
     "seed": "node prisma/seed.js"
   },
   "dependencies": {

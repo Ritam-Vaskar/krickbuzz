@@ -1,0 +1,123 @@
+// ---------------------------------------------------------------------------
+// Fan engagement & push notifications
+// ---------------------------------------------------------------------------
+
+// Exactly one prediction per user per innings over.
+model Prediction {
+  id            String           @id @default(cuid())
+  userId        String           @map("user_id")
+  matchId       String           @map("match_id")
+  inningsId     String           @map("innings_id")
+  overNumber    Int              @map("over_number")
+  question      String           @db.VarChar(240)
+  optionId      String           @map("option_id") @db.VarChar(64)
+  optionLabel   String?          @map("option_label") @db.VarChar(120)
+  status        PredictionStatus @default(OPEN)
+  pointsAwarded Int?             @map("points_awarded")
+  settledAt     DateTime?        @map("settled_at")
+  createdAt     DateTime         @default(now()) @map("created_at")
+  updatedAt     DateTime         @updatedAt @map("updated_at")
+
+  user    User    @relation(fields: [userId], references: [id], onDelete: Cascade)
+  match   Match   @relation(fields: [matchId], references: [id], onDelete: Cascade)
+  innings Innings @relation(fields: [inningsId], references: [id], onDelete: Cascade)
+
+  @@unique([userId, inningsId, overNumber])
+  @@index([matchId, inningsId, overNumber])
+  @@index([userId, matchId])
+  @@map("predictions")
+}
+
+// One row per scored over. The unique constraint makes scoring idempotent: a
+// duplicate scoring job for the same innings over hits the constraint instead
+// of awarding points twice.
+model OverScore {
+  id         String   @id @default(cuid())
+  matchId    String   @map("match_id")
+  inningsId  String   @map("innings_id")
+  overNumber Int      @map("over_number")
+  totalRuns  Int      @map("total_runs")
+  bucket     String   @db.VarChar(10)
+  scoredAt   DateTime @default(now()) @map("scored_at")
+  createdAt  DateTime @default(now()) @map("created_at")
+
+  match   Match   @relation(fields: [matchId], references: [id], onDelete: Cascade)
+  innings Innings @relation(fields: [inningsId], references: [id], onDelete: Cascade)
+
+  @@unique([inningsId, overNumber])
+  @@index([matchId])
+  @@map("over_scores")
+}
+
+model ChatMessage {
+  id               String           @id @default(cuid())
+  matchId          String           @map("match_id")
+  userId           String           @map("user_id")
+  body             String           @db.VarChar(240)
+  moderationStatus ModerationStatus @default(PENDING) @map("moderation_status")
+  moderationReason String?          @map("moderation_reason") @db.VarChar(240)
+  moderatedAt      DateTime?        @map("moderated_at")
+  moderatedById    String?          @map("moderated_by_id")
+  createdAt        DateTime         @default(now()) @map("created_at")
+  updatedAt        DateTime         @updatedAt @map("updated_at")
+  deletedAt        DateTime?        @map("deleted_at")
+
+  match       Match @relation(fields: [matchId], references: [id], onDelete: Cascade)
+  user        User  @relation("ChatMessageAuthor", fields: [userId], references: [id], onDelete: Cascade)
+  moderatedBy User? @relation("ChatMessageModerator", fields: [moderatedById], references: [id], onDelete: SetNull)
+
+  @@index([matchId, createdAt])
+  @@index([matchId, moderationStatus])
+  @@index([userId, createdAt])
+  @@map("chat_messages")
+}
+
+model Notification {
+  id        String           @id @default(cuid())
+  userId    String           @map("user_id")
+  matchId   String?          @map("match_id")
+  type      NotificationType @default(SYSTEM)
+  title     String           @db.VarChar(160)
+  body      String           @db.VarChar(500)
+  data      Json?
+  readAt    DateTime?        @map("read_at")
+  expiresAt DateTime?        @map("expires_at")
+  createdAt DateTime         @default(now()) @map("created_at")
+
+  user  User   @relation(fields: [userId], references: [id], onDelete: Cascade)
+  match Match? @relation(fields: [matchId], references: [id], onDelete: SetNull)
+
+  @@index([userId, readAt, createdAt])
+  @@index([matchId])
+  @@index([expiresAt])
+  @@map("notifications")
+}
+
+model PushSubscription {
+  id             String    @id @default(cuid())
+  userId         String    @map("user_id")
+  endpoint       String    @unique @db.VarChar(2048)
+  p256dh         String    @db.VarChar(256)
+  auth           String    @db.VarChar(256)
+  expirationTime DateTime? @map("expiration_time")
+  createdAt      DateTime  @default(now()) @map("created_at")
+  updatedAt      DateTime  @updatedAt @map("updated_at")
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
+  @@map("push_subscriptions")
+}
+
+model NotificationPreference {
+  id          String   @id @default(cuid())
+  userId      String   @unique @map("user_id")
+  wickets     Boolean  @default(true)
+  matchEvents Boolean  @default(true) @map("match_events")
+  createdAt   DateTime @default(now()) @map("created_at")
+  updatedAt   DateTime @updatedAt @map("updated_at")
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@map("notification_preferences")
+}

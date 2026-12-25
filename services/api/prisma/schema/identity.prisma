@@ -1,0 +1,60 @@
+// ---------------------------------------------------------------------------
+// Identity & sessions
+// ---------------------------------------------------------------------------
+
+model User {
+  id           String        @id @default(cuid())
+  email        String        @unique @db.VarChar(254)
+  name         String        @db.VarChar(80)
+  passwordHash String        @map("password_hash") @db.VarChar(255)
+  role         Role          @default(FAN)
+  status       AccountStatus @default(ACTIVE)
+  lastLoginAt  DateTime?     @map("last_login_at")
+  createdAt    DateTime      @default(now()) @map("created_at")
+  updatedAt    DateTime      @updatedAt @map("updated_at")
+
+  sessions               AuthSession[]
+  predictions            Prediction[]
+  chatMessages           ChatMessage[]           @relation("ChatMessageAuthor")
+  moderatedChatMessages  ChatMessage[]           @relation("ChatMessageModerator")
+  notifications          Notification[]
+  matchEvents            MatchEvent[]            @relation("MatchEventActor")
+  pushSubscriptions      PushSubscription[]
+  notificationPreference NotificationPreference?
+
+  @@index([role])
+  @@index([status])
+  @@map("users")
+}
+
+// AuthSession is the single source of truth for refresh-token sessions.
+// Only the SHA-256 hex digest of a refresh token is stored (`refreshTokenHash`);
+// plaintext tokens never touch the database. Rotation creates a replacement row
+// in the same `familyId` and links it through `replacedBySessionId`; presenting a
+// revoked row is a reuse signal and should revoke the whole family.
+model AuthSession {
+  id                  String    @id @default(cuid())
+  userId              String    @map("user_id")
+  refreshTokenHash    String    @unique @map("refresh_token_hash") @db.VarChar(64)
+  familyId            String    @map("family_id") @db.VarChar(64)
+  expiresAt           DateTime  @map("expires_at")
+  createdAt           DateTime  @default(now()) @map("created_at")
+  lastUsedAt          DateTime  @default(now()) @map("last_used_at")
+  revokedAt           DateTime? @map("revoked_at")
+  revokedReason       String?   @map("revoked_reason") @db.VarChar(64)
+  replacedBySessionId String?   @unique @map("replaced_by_session_id")
+  userAgent           String?   @map("user_agent") @db.VarChar(512)
+  ipAddress           String?   @map("ip_address") @db.VarChar(45)
+
+  user              User         @relation(fields: [userId], references: [id], onDelete: Cascade)
+  replacedBySession AuthSession? @relation("SessionRotation", fields: [replacedBySessionId], references: [id], onDelete: SetNull)
+  replacesSession   AuthSession? @relation("SessionRotation")
+
+  @@index([userId])
+  @@index([familyId])
+  @@index([userId, revokedAt])
+  @@index([familyId, revokedAt])
+  @@index([expiresAt])
+  @@index([lastUsedAt])
+  @@map("auth_sessions")
+}
