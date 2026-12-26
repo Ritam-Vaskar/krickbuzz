@@ -4,6 +4,51 @@ A mobile-first, real-time cricket match centre with AI commentary, grounded matc
 
 ---
 
+## Features
+
+### 1. Live Match Centre & Scoreboard
+- Real-time scoreboard with runs, wickets, overs, current run rate, target, required run rate, and innings state.
+- Full batting and bowling scorecards, fall of wickets, recent overs chips, and ball-by-ball timeline derived from PostgreSQL `Ball` and `ScoreSnapshot` records.
+- Over-by-over **Match Momentum** visualization computed strictly from persisted delivery records.
+
+### 2. Native WebSocket (`ws`) Streaming & Zero-Gap Reconnect Replay
+- Authenticates upgrades via short-lived, single-use Redis tickets (`POST /api/auth/ws-ticket`), never exposing long-lived JWTs in WebSocket URLs.
+- Subscribes to Redis Pub/Sub before querying PostgreSQL for `seq > since`, replays missed balls in ascending order, flushes buffered live frames, and deduplicates by `(matchId, seq)` so reconnects never miss or duplicate deliveries.
+
+### 3. Always-Live `demo` Simulator & Historical Replay
+- Dedicated `demo` match simulator (`npm run worker:simulator`) emits at least one delivery every 2 seconds (`SIMULATOR_INTERVAL_MS=2000`), coordinated across instances with a Redis distributed lease lock.
+- Admin controls (`POST /api/matches/:id/simulate` for `start`, `stop`, `reset`), manual scorer (`POST /api/matches/:id/balls`), and historical replay (`POST /api/matches/:id/replay`) all share the same transactional `recordBall()` domain service.
+
+### 4.(Bonus) Encrypted Private Friend Chat Rooms (E2EE)
+- Watch-party rooms per match (`/api/rooms`) where users create a room, copy an invite link (`/match/:id?room=KB-XXXXXX#key=...`) or room code + secret key, and chat privately while watching live scores.
+- Messages are encrypted client-side using WebCrypto **AES-256-GCM** before leaving the browser; the server stores and broadcasts only `{ ciphertext, iv, version }` without ever seeing the plaintext or `#key` fragment.
+- Unauthenticated invite links automatically redirect to `/login?next=...` and return directly to the room after sign-in.
+
+### 5. Over-by-Over Predictions & Match Leaderboard
+- Fans predict runs per over (`0-5`, `6-10`, `11+`) with one prediction per user per `(innings, over)`.
+- Server-side locking prevents edits once the first delivery of an over is bowled; settled overs award `+10` points for an exact bucket and `+3` points for an adjacent bucket, updating the match leaderboard.
+
+### 6. Moderated Fan Chat
+- Match-specific live fan chat (`POST /api/matches/:id/chat`) enforced by a Redis sliding-window rate limit (**5 messages per 10 seconds per user** across instances).
+- Two-stage moderation combines fast deterministic abuse/spam/PII checks with LLM contextual classification, returning `422 MESSAGE_BLOCKED` on violations and failing closed (`503 MODERATION_UNAVAILABLE`) if the moderation provider is unreachable.
+
+### 7. Grounded AI Commentary, Ask the Match & Innings Summary
+- **Asynchronous Ball Commentary**: Triggered via Kafka (`krikbuzz-ai-v1`) without blocking ball persistence or live WebSocket delivery.
+- **Ask the Match** (`POST /api/matches/:id/ask`): Answers questions strictly from persisted PostgreSQL match facts and refuses unsupported queries, with optional browser **Voice Ask** (Speech-to-Text + Text-to-Speech).
+- **Innings Summary**: Generates three data-backed highlights on innings completion, with deterministic template fallbacks when `LLM_API_KEY` is unset.
+
+### 8. Security, Authentication & Role-Based Access Control
+- 10-minute `HS256` access JWT held in frontend memory only + rotating opaque refresh tokens stored as SHA-256 hashes in `AuthSession` and delivered in `HttpOnly` cookies.
+- Token-family reuse detection, Argon2id password hashing, double-submit CSRF protection, strict CORS allowlists, and `FAN` / `ADMIN` RBAC.
+
+### 9. Kafka Event-Driven Outbox & External Cricket Provider
+- Every ball and approved chat message writes an `OutboxEvent` in the same PostgreSQL transaction, drained by a `SKIP LOCKED` outbox publisher to Apache Kafka (`krikbuzz.match.ball.v1`, `krikbuzz.chat.message.v1`, etc.) with retries and dead-letter handling.
+- Optional **External Cricket Provider** (`worker:provider`) syncs real-world fixtures and polls live matches from CricAPI or custom REST feeds into `recordBall()`.
+
+### 10. PWA, Offline Scorecard Cache & Web Push Notifications
+- Installable web app (`public/sw.js`) that caches static assets and read-only scorecard snapshots with clear offline/stale indicators.
+- Opt-in VAPID Web Push alerts (`POST /api/notifications/push/subscribe`) for wickets and innings/match milestones.
+
 ## Features & Status
 
 | Feature | Status | Notes |
@@ -12,6 +57,7 @@ A mobile-first, real-time cricket match centre with AI commentary, grounded matc
 | Always-Live `demo` Match Simulator | Implemented | Emits `>= 1` ball every 3s (`SIMULATOR_INTERVAL_MS=2000`), Redis lease-locked |
 | Native WebSocket (`ws`) Live Feed & Reconnect Replay | Implemented | Single-use Redis ticket auth, PostgreSQL `seq > since` replay + live buffer dedupe |
 | Sequence-Based Ball API (`GET /api/matches/:id/balls?since=<seq>`) | Implemented | Ascending `seq`, optional `limit` pagination |
+| Encrypted Private Friend Chat Rooms | Implemented | Client-side WebCrypto AES-256-GCM, invite links/codes, auto-redirect after login |
 | Over Predictions & Match Leaderboard | Implemented | Buckets `0-5`, `6-10`, `11+`; server-side over-start lock; `+10` exact / `+3` adjacent |
 | Fan Chat with Rate Limiting & AI Moderation | Implemented | Redis 5 msg / 10s sliding window, local filter + LLM moderation (`422` / fail-closed `503`) |
 | AI Commentary, Ask the Match & Innings Summary | Implemented | Grounded in PostgreSQL match facts; deterministic template fallback when `LLM_API_KEY` is unset |
@@ -81,6 +127,103 @@ See [ARCHITECTURE.md](file:///c:/Users/KIIT0001/Downloads/krikbuzz-live-frontend
    - Verify `DATABASE_URL`, `REDIS_URL` (port `6380` in Docker Compose), and `KAFKA_BROKERS=localhost:29092`.
    - Optional: set `LLM_API_KEY`, `LLM_PROVIDER_BASE_URL`, `LLM_MODEL` for AI moderation, Ask the Match, and AI commentary.
    - Optional: set `CRICKET_PROVIDER=cricapi` and `CRICKET_PROVIDER_API_KEY` for real-world fixture/score syncing.
+
+### Example Environment Files (`.env.example`)
+
+**Frontend root (`.env.example` → `.env.local`):**
+```dotenv
+NEXT_PUBLIC_API_URL=http://localhost:4000/api
+# Optional override when the WebSocket server is hosted separately.
+# NEXT_PUBLIC_WS_URL=wss://api.example.com/ws
+```
+
+**Backend API (`services/api/.env.example` → `services/api/.env`):**
+```dotenv
+NODE_ENV=development
+HOST=0.0.0.0
+PORT=4000
+TRUST_PROXY_HOPS=0
+LOG_LEVEL=info
+SHUTDOWN_TIMEOUT_MS=10000
+
+# Docker Compose local defaults
+POSTGRES_USER=krikbuzz
+POSTGRES_PASSWORD=krikbuzz_dev_password
+POSTGRES_DB=krikbuzz
+POSTGRES_PORT=5432
+REDIS_PASSWORD=krikbuzz_dev_password
+REDIS_PORT=6380
+KAFKA_PORT=29092
+
+DATABASE_URL=postgresql://krikbuzz@127.0.0.1:5432/krikbuzz?sslmode=disable
+REDIS_URL=redis://:krikbuzz_dev_password@127.0.0.1:6380/0
+
+JWT_ACCESS_SECRET=replace-with-at-least-32-random-development-characters
+JWT_ISSUER=krikbuzz-api
+JWT_AUDIENCE=krikbuzz-web
+ACCESS_TOKEN_TTL=10m
+REFRESH_TOKEN_TTL=7d
+SESSION_INACTIVITY_TTL=7d
+SESSION_CLEANUP_INTERVAL=1h
+
+FRONTEND_URL=http://localhost:3000
+CORS_ORIGINS=http://localhost:3000
+ACCESS_COOKIE_NAME=kb_access_token
+REFRESH_COOKIE_NAME=kb_refresh_token
+CSRF_COOKIE_NAME=kb_csrf_token
+CSRF_HEADER_NAME=x-csrf-token
+REFRESH_COOKIE_PATH=/api/auth
+COOKIE_SAME_SITE=lax
+COOKIE_SECURE=false
+
+RATE_LIMIT_WINDOW=1m
+RATE_LIMIT_MAX=300
+AUTH_RATE_LIMIT_WINDOW=15m
+AUTH_RATE_LIMIT_MAX=20
+CHAT_RATE_LIMIT_WINDOW=10s
+CHAT_RATE_LIMIT_MAX=5
+CHAT_MODERATION_MODEL=openai/gpt-4o-mini
+CHAT_MODERATION_TIMEOUT_MS=6000
+
+WS_PATH=/ws
+WS_HEARTBEAT_INTERVAL_MS=30000
+WS_TICKET_TTL_SECONDS=45
+REALTIME_CHANNEL=krikbuzz:realtime
+EVENT_BUS_STREAM_PREFIX=krikbuzz:events
+EVENT_BUS_CONSUMER_GROUP=krikbuzz-workers
+
+# Kafka event pipeline (Kafka is started by docker compose).
+KAFKA_BROKERS=localhost:29092
+KAFKA_CLIENT_ID=krikbuzz-api
+KAFKA_RETRIES=5
+KAFKA_RETRY_INITIAL_MS=300
+KAFKA_OUTBOX_POLL_MS=500
+KAFKA_OUTBOX_BATCH_SIZE=50
+KAFKA_OUTBOX_LEASE_MS=30000
+KAFKA_CONSUMER_RETRIES=5
+KAFKA_TOPIC_PARTITIONS=12
+KAFKA_REPLICATION_FACTOR=1
+KAFKA_GROUP_PREFIX=krikbuzz
+
+SIMULATOR_INTERVAL_MS=2000
+SIMULATOR_LOCK_TTL_MS=10000
+
+# Optional AI provider (e.g. free Gemini OpenAI-compatible endpoint). Leave empty for template fallbacks.
+LLM_API_KEY=
+LLM_PROVIDER_BASE_URL=https://generativelanguage.googleapis.com/v1beta/openai
+LLM_MODEL=gemini-flash-lite-latest
+LLM_TIMEOUT_MS=8000
+LLM_MAX_OUTPUT_TOKENS=300
+AI_PROMPT_VERSION=1
+
+# Optional live external cricket data provider (disabled | cricapi | custom).
+CRICKET_PROVIDER=disabled
+CRICKET_PROVIDER_BASE_URL=https://api.cricapi.com/v1
+CRICKET_PROVIDER_API_KEY=
+CRICKET_PROVIDER_TIMEOUT_MS=8000
+CRICKET_PROVIDER_FIXTURE_SYNC_MS=300000
+CRICKET_PROVIDER_POLL_MS=5000
+```
 
 ---
 
