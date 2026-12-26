@@ -1,12 +1,13 @@
 'use client'
 
-import { useCallback, useState } from 'react'
-import { ListTree, MessageSquare, Radio, TrendingUp, Trophy } from 'lucide-react'
+import { useCallback, useEffect, useState } from 'react'
+import { ListTree, Lock, MessageSquare, Radio, TrendingUp, Trophy } from 'lucide-react'
 import { useMatchFeed } from '@/hooks/use-match-feed'
 import { askMatch, sendChatMessage, submitPrediction } from '@/services/match-centre'
 import AskMatchPanel from './ask-match-panel'
 import CommentaryPanel from './commentary-panel'
 import FanChatPanel from './fan-chat-panel'
+import FriendRoomPanel from './friend-room-panel'
 import LiveScoreboard from './live-scoreboard'
 import MatchHeader from './match-header'
 import MatchLeaderboardPanel from './match-leaderboard-panel'
@@ -20,6 +21,7 @@ const TAB_DEFINITIONS = [
   { id: 'scorecard', label: 'Scorecard', icon: ListTree },
   { id: 'predictions', label: 'Predictions', icon: TrendingUp },
   { id: 'chat', label: 'Fan Chat', icon: MessageSquare },
+  { id: 'friends', label: 'Friend Room', icon: Lock },
   { id: 'leaderboard', label: 'Leaderboard', icon: Trophy },
 ]
 
@@ -31,12 +33,31 @@ function defaultTabFor(status) {
 
 export default function MatchCentreView({ initialSnapshot, source }) {
   const matchId = initialSnapshot.match.id
+  const [incomingFriendMessage, setIncomingFriendMessage] = useState(null)
+  const [inviteFromUrl, setInviteFromUrl] = useState({ code: '', key: '' })
+  const handleFriendRoomMessage = useCallback((message) => {
+    setIncomingFriendMessage(message)
+  }, [])
   const { snapshot, connection, lastUpdatedAt, isCachedSnapshot, retry, updateSnapshot } = useMatchFeed({
     matchId,
     initialSnapshot,
+    onFriendRoomMessage: handleFriendRoomMessage,
   })
   const match = snapshot.match
   const [tab, setTab] = useState(() => defaultTabFor(match.status))
+
+  useEffect(() => {
+    if (typeof window === 'undefined') return
+    const params = new URLSearchParams(window.location.search)
+    const code = (params.get('room') || '').trim().toUpperCase()
+    const hash = window.location.hash.startsWith('#') ? window.location.hash.slice(1) : window.location.hash
+    const hashParams = new URLSearchParams(hash)
+    const key = (hashParams.get('key') || '').trim()
+    if (code) {
+      setInviteFromUrl({ code, key })
+      setTab('friends')
+    }
+  }, [])
 
   const handleVote = useCallback(
     async (optionId) => {
@@ -124,6 +145,16 @@ export default function MatchCentreView({ initialSnapshot, source }) {
             messages={snapshot.chat || []}
             onSend={handleSendChat}
             matchStatus={match.status}
+            connection={connection}
+          />
+        ) : null}
+
+        {tab === 'friends' ? (
+          <FriendRoomPanel
+            matchId={matchId}
+            incomingMessage={incomingFriendMessage}
+            inviteCodeFromUrl={inviteFromUrl.code}
+            inviteKeyFromUrl={inviteFromUrl.key}
             connection={connection}
           />
         ) : null}

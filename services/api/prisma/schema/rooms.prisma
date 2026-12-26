@@ -1,0 +1,53 @@
+// ---------------------------------------------------------------------------
+// Encrypted Friend Chat Rooms (zero-knowledge: server stores ciphertext + iv)
+// ---------------------------------------------------------------------------
+
+model FriendRoom {
+  id        String   @id @default(cuid())
+  matchId   String   @map("match_id")
+  creatorId String   @map("creator_id")
+  name      String   @db.VarChar(80)
+  code      String   @unique @db.VarChar(16)
+  createdAt DateTime @default(now()) @map("created_at")
+  updatedAt DateTime @updatedAt @map("updated_at")
+
+  match    Match              @relation(fields: [matchId], references: [id], onDelete: Cascade)
+  creator  User               @relation("FriendRoomCreator", fields: [creatorId], references: [id], onDelete: Cascade)
+  members  FriendRoomMember[]
+  messages FriendMessage[]
+
+  @@index([matchId, createdAt])
+  @@index([creatorId])
+  @@map("friend_rooms")
+}
+
+model FriendRoomMember {
+  id       String   @id @default(cuid())
+  roomId   String   @map("room_id")
+  userId   String   @map("user_id")
+  joinedAt DateTime @default(now()) @map("joined_at")
+
+  room FriendRoom @relation(fields: [roomId], references: [id], onDelete: Cascade)
+  user User       @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([roomId, userId])
+  @@index([userId])
+  @@map("friend_room_members")
+}
+
+model FriendMessage {
+  id         String   @id @default(cuid())
+  roomId     String   @map("room_id")
+  userId     String   @map("user_id")
+  ciphertext String   @db.VarChar(4096)
+  iv         String   @db.VarChar(64)
+  version    Int      @default(1)
+  createdAt  DateTime @default(now()) @map("created_at")
+
+  room FriendRoom @relation(fields: [roomId], references: [id], onDelete: Cascade)
+  user User       @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([roomId, createdAt])
+  @@index([userId])
+  @@map("friend_messages")
+}

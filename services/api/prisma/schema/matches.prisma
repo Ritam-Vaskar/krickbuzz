@@ -71,6 +71,7 @@ model Match {
   notifications    Notification[]
   matchEvents      MatchEvent[]
   analytics        MatchAnalytics?
+  friendRooms      FriendRoom[]
 
   @@unique([source, externalId])
   @@index([status, startAt])

@@ -21,6 +21,9 @@ model User {
   matchEvents            MatchEvent[]            @relation("MatchEventActor")
   pushSubscriptions      PushSubscription[]
   notificationPreference NotificationPreference?
+  createdFriendRooms     FriendRoom[]            @relation("FriendRoomCreator")
+  friendRoomMemberships  FriendRoomMember[]
+  friendMessages         FriendMessage[]
 
   @@index([role])
   @@index([status])

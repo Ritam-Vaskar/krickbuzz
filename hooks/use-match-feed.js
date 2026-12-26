@@ -24,7 +24,7 @@ export const CONNECTION_STATUS = {
  * - reconnecting: a request failed, retrying with backoff.
  * - offline: navigator reports offline, or three failures in a row.
  */
-export function useMatchFeed({ matchId, initialSnapshot }) {
+export function useMatchFeed({ matchId, initialSnapshot, onFriendRoomMessage }) {
   const { isAuthenticated, status: authStatus } = useAuth()
   const [snapshot, setSnapshot] = useState(initialSnapshot)
   const [connection, setConnection] = useState(CONNECTION_STATUS.reconnecting)
@@ -33,6 +33,8 @@ export function useMatchFeed({ matchId, initialSnapshot }) {
   const statusRef = useRef(initialSnapshot?.match?.status || 'upcoming')
   const lastSeqRef = useRef(Number(initialSnapshot?.lastSeq) || 0)
   const retryRef = useRef(() => {})
+  const onFriendRoomMessageRef = useRef(onFriendRoomMessage)
+  onFriendRoomMessageRef.current = onFriendRoomMessage
 
   statusRef.current = snapshot?.match?.status || statusRef.current
   lastSeqRef.current = Math.max(lastSeqRef.current, Number(snapshot?.lastSeq) || 0)
@@ -185,6 +187,11 @@ export function useMatchFeed({ matchId, initialSnapshot }) {
               persistSnapshot(next)
               return next
             })
+            return
+          }
+
+          if (frame?.type === 'friend_room.message' && data?.roomId) {
+            onFriendRoomMessageRef.current?.(data)
           }
         },
       })
