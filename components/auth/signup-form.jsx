@@ -2,7 +2,7 @@
 
 import { useState } from 'react'
 import Link from 'next/link'
-import { useRouter } from 'next/navigation'
+import { useRouter, useSearchParams } from 'next/navigation'
 import {
   AlertCircle,
   ArrowRight,
@@ -17,6 +17,7 @@ import {
 import Button from '@/components/ui/button'
 import Field from '@/components/ui/field'
 import Input from '@/components/ui/input'
+import { buildAuthHref, sanitizeNextPath } from '@/lib/auth-redirect'
 import { isDevelopmentMockEnabled } from '@/lib/config'
 import { useAuth } from './auth-provider'
 
@@ -24,6 +25,7 @@ const EMAIL_PATTERN = /^[^\s@]+@[^\s@]+\.[^\s@]+$/
 
 export default function SignupForm() {
   const router = useRouter()
+  const searchParams = useSearchParams()
   const { signup } = useAuth()
   const previewMode = isDevelopmentMockEnabled()
 
@@ -90,7 +92,8 @@ export default function SignupForm() {
         email: values.email.trim(),
         password: values.password,
       })
-      router.push('/profile')
+      const safeNext = sanitizeNextPath(searchParams.get('next'))
+      router.push(safeNext || '/profile')
       router.refresh()
     } catch (error) {
       setFormError(error?.message || 'Unable to create your account right now. Please try again.')
@@ -230,7 +233,7 @@ export default function SignupForm() {
       <p className="mt-7 text-center text-sm text-muted-foreground">
         Already have an account?{' '}
         <Link
-          href="/login"
+          href={buildAuthHref('/login', searchParams.get('next'))}
           className="rounded-sm font-medium text-primary underline-offset-4 outline-none transition-colors hover:text-primary/85 hover:underline focus-visible:ring-2 focus-visible:ring-primary/60"
         >
           Sign in

@@ -1,8 +1,12 @@
 'use client'
 
+import Link from 'next/link'
 import { useEffect, useRef, useState } from 'react'
 import { Loader2, MessageSquare, Send } from 'lucide-react'
+import { useAuth } from '@/components/auth/auth-provider'
+import { buttonStyles } from '@/components/ui/button'
 import InitialsAvatar from '@/components/ui/initials-avatar'
+import { buildAuthHref } from '@/lib/auth-redirect'
 import { formatClockTime } from '@/lib/format'
 import { cn } from '@/lib/utils'
 
@@ -44,7 +48,14 @@ function ChatMessage({ message }) {
   )
 }
 
-export default function FanChatPanel({ messages = [], onSend, matchStatus = 'live', connection = 'live' }) {
+export default function FanChatPanel({
+  matchId,
+  messages = [],
+  onSend,
+  matchStatus = 'live',
+  connection = 'live',
+}) {
+  const { isAuthenticated, status: authStatus } = useAuth()
   const [draft, setDraft] = useState('')
   const [sending, setSending] = useState(false)
   const [error, setError] = useState(null)
@@ -138,6 +149,26 @@ export default function FanChatPanel({ messages = [], onSend, matchStatus = 'liv
             Fan chat is read-only after the match. The commentary, predictions and leaderboard are
             still open to explore.
           </p>
+        ) : !isAuthenticated && authStatus !== 'loading' ? (
+          <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-border bg-background/40 px-4 py-3">
+            <p className="text-xs leading-5 text-muted-foreground">
+              Sign in to join the live fan chat. You&apos;ll return right here after signing in.
+            </p>
+            <div className="flex items-center gap-2">
+              <Link
+                href={buildAuthHref('/login', matchId ? `/match/${encodeURIComponent(matchId)}?tab=chat` : '/')}
+                className={buttonStyles({ size: 'sm' })}
+              >
+                Sign in
+              </Link>
+              <Link
+                href={buildAuthHref('/signup', matchId ? `/match/${encodeURIComponent(matchId)}?tab=chat` : '/')}
+                className={buttonStyles({ variant: 'secondary', size: 'sm' })}
+              >
+                Create account
+              </Link>
+            </div>
+          </div>
         ) : (
           <form
             onSubmit={(event) => {

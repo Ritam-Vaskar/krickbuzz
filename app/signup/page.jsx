@@ -1,3 +1,4 @@
+import { Suspense } from 'react'
 import AuthShell from '@/components/auth/auth-shell'
 import SignupForm from '@/components/auth/signup-form'
 
@@ -13,7 +14,9 @@ export default function SignupPage() {
       title="Make every matchday yours."
       description="One account for live scores, fan predictions and your season profile."
     >
-      <SignupForm />
+      <Suspense fallback={null}>
+        <SignupForm />
+      </Suspense>
     </AuthShell>
   )
 }

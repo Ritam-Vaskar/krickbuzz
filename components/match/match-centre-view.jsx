@@ -50,12 +50,15 @@ export default function MatchCentreView({ initialSnapshot, source }) {
     if (typeof window === 'undefined') return
     const params = new URLSearchParams(window.location.search)
     const code = (params.get('room') || '').trim().toUpperCase()
+    const requestedTab = (params.get('tab') || '').trim()
     const hash = window.location.hash.startsWith('#') ? window.location.hash.slice(1) : window.location.hash
     const hashParams = new URLSearchParams(hash)
     const key = (hashParams.get('key') || '').trim()
     if (code) {
       setInviteFromUrl({ code, key })
       setTab('friends')
+    } else if (requestedTab && TAB_DEFINITIONS.some((item) => item.id === requestedTab)) {
+      setTab(requestedTab)
     }
   }, [])
 
@@ -142,6 +145,7 @@ export default function MatchCentreView({ initialSnapshot, source }) {
 
         {tab === 'chat' ? (
           <FanChatPanel
+            matchId={matchId}
             messages={snapshot.chat || []}
             onSend={handleSendChat}
             matchStatus={match.status}

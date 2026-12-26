@@ -16,6 +16,7 @@ import {
 import Button from '@/components/ui/button'
 import Field from '@/components/ui/field'
 import Input from '@/components/ui/input'
+import { buildAuthHref, sanitizeNextPath } from '@/lib/auth-redirect'
 import { isDevelopmentMockEnabled } from '@/lib/config'
 import { useAuth } from './auth-provider'
 
@@ -77,12 +78,8 @@ export default function LoginForm() {
 
     try {
       await login({ email: values.email.trim(), password: values.password })
-      const next = searchParams.get('next')
-      router.push(
-        next?.startsWith('/') && !next.startsWith('//') && !next.includes('\\')
-          ? next
-          : '/profile',
-      )
+      const safeNext = sanitizeNextPath(searchParams.get('next'))
+      router.push(safeNext || '/profile')
       router.refresh()
     } catch (error) {
       setFormError(error?.message || 'Unable to sign in right now. Please try again.')
@@ -202,7 +199,7 @@ export default function LoginForm() {
       <p className="mt-7 text-center text-sm text-muted-foreground">
         New to Krikbuzz?{' '}
         <Link
-          href="/signup"
+          href={buildAuthHref('/signup', searchParams.get('next'))}
           className="rounded-sm font-medium text-primary underline-offset-4 outline-none transition-colors hover:text-primary/85 hover:underline focus-visible:ring-2 focus-visible:ring-primary/60"
         >
           Create an account

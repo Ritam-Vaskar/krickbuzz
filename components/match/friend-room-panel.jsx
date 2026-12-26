@@ -1,11 +1,13 @@
 'use client'
 
 import Link from 'next/link'
+import { useRouter } from 'next/navigation'
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { Check, Copy, KeyRound, Link2, Loader2, Lock, Plus, Send, ShieldCheck, Users } from 'lucide-react'
 import { useAuth } from '@/components/auth/auth-provider'
 import { buttonStyles } from '@/components/ui/button'
 import InitialsAvatar from '@/components/ui/initials-avatar'
+import { buildAuthHref, getCurrentRelativeUrl } from '@/lib/auth-redirect'
 import {
   decryptRoomMessage,
   encryptRoomMessage,
@@ -43,7 +45,8 @@ export default function FriendRoomPanel({
   inviteKeyFromUrl = '',
   connection = 'live',
 }) {
-  const { isAuthenticated, user } = useAuth()
+  const router = useRouter()
+  const { isAuthenticated, status: authStatus, user } = useAuth()
   const [rooms, setRooms] = useState([])
   const [activeRoomId, setActiveRoomId] = useState(null)
   const [roomKeys, setRoomKeys] = useState({})
@@ -62,6 +65,16 @@ export default function FriendRoomPanel({
   const [copiedId, setCopiedId] = useState(null)
   const listRef = useRef(null)
   const handledUrlInviteRef = useRef(false)
+  const redirectedInviteRef = useRef(false)
+
+  useEffect(() => {
+    if (!inviteCodeFromUrl || redirectedInviteRef.current) return
+    if (authStatus === 'unauthenticated') {
+      redirectedInviteRef.current = true
+      const nextUrl = getCurrentRelativeUrl({ tab: 'friends' })
+      router.replace(buildAuthHref('/login', nextUrl))
+    }
+  }, [authStatus, inviteCodeFromUrl, router])
 
   const activeRoom = rooms.find((room) => room.id === activeRoomId) ?? null
   const activeKey = activeRoom ? roomKeys[activeRoom.id] ?? loadRoomKey(activeRoom.id) : null
@@ -250,7 +263,11 @@ export default function FriendRoomPanel({
         saveRoomKey(joined.id, key)
         setRoomKeys((prev) => ({ ...prev, [joined.id]: key }))
       }
-      setRooms((prev) => (prev.some((r) => r.id === joined.id) ? prev : [joined, ...prev]))
+      setRooms((prev) =>
+        prev.some((r) => r.id === joined.id)
+          ? prev.map((r) => (r.id === joined.id ? joined : r))
+          : [joined, ...prev],
+      )
       setActiveRoomId(joined.id)
       setJoinInput('')
       setJoinKeyInput('')
@@ -294,7 +311,21 @@ export default function FriendRoomPanel({
     setUnlockKeyInput('')
   }
 
+  if (authStatus === 'loading' || (inviteCodeFromUrl && authStatus === 'unauthenticated')) {
+    return (
+      <section className="rounded-[1.75rem] border border-border bg-surface p-6 text-center sm:p-8">
+        <Loader2 size={20} className="mx-auto animate-spin text-primary" aria-hidden="true" />
+        <p className="mt-3 text-xs text-muted-foreground">
+          {inviteCodeFromUrl && authStatus === 'unauthenticated'
+            ? 'Redirecting to sign in so you can join this private room…'
+            : 'Checking your session…'}
+        </p>
+      </section>
+    )
+  }
+
   if (!isAuthenticated) {
+    const returnToFriends = `/match/${encodeURIComponent(matchId)}?tab=friends`
     return (
       <section className="rounded-[1.75rem] border border-border bg-surface p-6 text-center sm:p-8">
         <span className="mx-auto flex h-11 w-11 items-center justify-center rounded-2xl border border-primary/20 bg-primary/10 text-primary">
@@ -302,11 +333,17 @@ export default function FriendRoomPanel({
         </span>
         <h2 className="mt-3 text-lg font-semibold text-foreground">Private Encrypted Friend Rooms</h2>
         <p className="mx-auto mt-1.5 max-w-md text-xs leading-5 text-muted-foreground">
-          Sign in to create a private encrypted watch-party room or join your friend&apos;s room with an invite link or code.
+          Sign in to create a private encrypted watch-party room or join your friend&apos;s room. You&apos;ll be brought right back here after signing in.
         </p>
-        <div className="mt-5 flex justify-center gap-3">
-          <Link href="/login" className={buttonStyles({ size: 'sm' })}>
-            Sign in to chat
+        <div className="mt-5 flex flex-wrap justify-center gap-3">
+          <Link href={buildAuthHref('/login', returnToFriends)} className={buttonStyles({ size: 'sm' })}>
+            Sign in to create or join
+          </Link>
+          <Link
+            href={buildAuthHref('/signup', returnToFriends)}
+            className={buttonStyles({ variant: 'secondary', size: 'sm' })}
+          >
+            Create account
           </Link>
         </div>
       </section>
@@ -472,6 +509,12 @@ export default function FriendRoomPanel({
               <span className="font-mono text-[11px] font-semibold text-foreground">
                 Code: {activeRoom.code}
               </span>
+              {activeRoom.members?.length ? (
+                <span className="text-[11px] text-muted-foreground">
+                  · {activeRoom.members.length} {activeRoom.members.length === 1 ? 'member' : 'members'} (
+                  {activeRoom.members.map((m) => m.name).join(', ')})
+                </span>
+              ) : null}
               <button
                 type="button"
                 onClick={() => copyText('code', activeRoom.code)}

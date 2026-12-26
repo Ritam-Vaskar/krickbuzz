@@ -40,13 +40,22 @@ function toneForUserId(userId) {
 }
 
 function serializeRoom(room) {
+  const memberList = Array.isArray(room.members)
+    ? room.members
+        .map((member) => ({
+          id: member.user?.id ?? member.userId,
+          name: member.user?.name?.trim() || 'Friend',
+        }))
+        .filter((member) => Boolean(member.id))
+    : undefined
   return {
     id: room.id,
     matchId: room.matchId,
     name: room.name,
     code: room.code,
     creatorId: room.creatorId,
-    memberCount: room._count?.members ?? room.members?.length ?? 1,
+    memberCount: room._count?.members ?? memberList?.length ?? 1,
+    ...(memberList ? { members: memberList } : {}),
     createdAt: room.createdAt.toISOString(),
   }
 }
@@ -179,7 +188,10 @@ export function createFriendRoomService({
 
     const updated = await db.friendRoom.findUnique({
       where: { id: room.id },
-      include: { _count: { select: { members: true } } },
+      include: {
+        _count: { select: { members: true } },
+        members: { include: { user: { select: { id: true, name: true } } } },
+      },
     })
     log.info('user joined friend room', { roomId: room.id, matchId: room.matchId, userId })
     return { room: serializeRoom(updated) }
@@ -197,7 +209,10 @@ export function createFriendRoomService({
         members: { some: { userId } },
       },
       orderBy: { createdAt: 'desc' },
-      include: { _count: { select: { members: true } } },
+      include: {
+        _count: { select: { members: true } },
+        members: { include: { user: { select: { id: true, name: true } } } },
+      },
     })
     return { rooms: rooms.map(serializeRoom) }
   }
