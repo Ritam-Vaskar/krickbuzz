@@ -1,0 +1,32 @@
+# Use together with docker-compose.azure.yml:
+#   adds a Caddy load balancer (HTTPS + WebSockets) in front of 2 API replicas.
+services:
+  api:
+    ports: !reset []          # only the load balancer is public
+    deploy:
+      replicas: 2
+
+  kafka:
+    environment:
+      KAFKA_HEAP_OPTS: -Xms256m -Xmx512m
+
+  loadbalancer:
+    image: caddy:2-alpine
+    restart: unless-stopped
+    environment:
+      API_DOMAIN: ${API_DOMAIN:?Set API_DOMAIN}
+    ports:
+      - "80:80"
+      - "443:443"
+    volumes:
+      - ./deploy/Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy_data:/data
+      - caddy_config:/config
+    depends_on:
+      - api
+    networks:
+      - backend
+
+volumes:
+  caddy_data:
+  caddy_config:
