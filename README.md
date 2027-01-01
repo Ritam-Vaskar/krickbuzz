@@ -279,8 +279,7 @@ Verify health:
 
 | Role | Email | Default Password |
 | --- | --- | --- |
-| `ADMIN` | `admin@krikbuzz.live` | `KrikbuzzAdmin2026!` |
-| `FAN` | `fan@krikbuzz.live` | `KrikbuzzFan2026!` |
+| `ADMIN` | `ritamvaskar4@gmail.com` | `admin@1234` |
 
 *(Override via `SEED_ADMIN_EMAIL`, `SEED_ADMIN_PASSWORD`, `SEED_FAN_EMAIL`, `SEED_FAN_PASSWORD` before seeding.)*
 
